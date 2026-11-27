@@ -2,6 +2,7 @@ import "server-only";
 import { withTenant } from "@/lib/db";
 import { assertPermission } from "@/lib/permissions";
 import { tenantOf, type Session } from "@/lib/session";
+import { createPartyWithOpening, insertParty, type NewPartyOpening } from "@/server/party-opening-core";
 
 /** Depositors and clients. A firm can be both; the ledger keeps their two balances apart. */
 
@@ -108,18 +109,21 @@ export async function saveParty(s: Session, d: PartyInput): Promise<{ id: string
       if (!row) throw new Error("Party not found");
       return { id: String(row.id), partyCode: row.party_code };
     }
-    const [{ code }] = await tx<{ code: string }[]>`
-      select 'P-' || lpad((coalesce(max(nullif(regexp_replace(party_code, '\\D', '', 'g'), ''))::bigint, 0) + 1)::text, 5, '0') as code
-        from ex.party`;
-    const [row] = await tx<{ id: string; party_code: string }[]>`
-      insert into ex.party (party_code, full_name, party_form, is_depositor, is_client, phone, email, address, city,
-                            nationality, id_proof_type, id_proof_number, gstin, notes, is_active)
-      values (${d.partyCode || code}, ${d.fullName}, ${d.partyForm}, ${d.isDepositor}, ${d.isClient}, ${d.phone ?? null},
-              ${d.email ?? null}, ${d.address ?? null}, ${d.city ?? null}, ${d.nationality ?? null}, ${d.idProofType ?? null},
-              ${d.idProofNumber ?? null}, ${d.gstin ?? null}, ${d.notes ?? null}, ${d.isActive ?? true})
-      returning id, party_code`;
-    return { id: String(row.id), partyCode: row.party_code };
+    return insertParty(tx, d);
   });
+}
+
+/**
+ * A new party and its opening balance, together: both are saved or neither is. Needs
+ * party.manage to add the party and voucher.create for the opening voucher (fn_post_voucher
+ * checks that one again for itself). The rules are postPartyOpening's — see party-opening-core.
+ */
+export async function addPartyWithOpening(s: Session, d: PartyInput, opening: NewPartyOpening) {
+  await assertPermission("party.manage", s);
+  await assertPermission("voucher.create", s);
+  if (d.id) throw new Error("An opening balance can only be added this way to a new party");
+  if (!d.isClient && !d.isDepositor) throw new Error("A party must be a depositor, a client, or both");
+  return withTenant(await tenantOf(s), (tx) => createPartyWithOpening(tx, d, opening));
 }
 
 // ------------------------------------------------------------------ insight

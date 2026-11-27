@@ -9,7 +9,7 @@
  */
 import postgres from "postgres";
 import { afterAll, describe, expect, it } from "vitest";
-import { listOpenings, liveOpening, OpeningRefused, postPartyOpening } from "../../src/server/party-opening-core";
+import { createPartyWithOpening, listOpenings, liveOpening, OpeningRefused, openingIsEmpty, postPartyOpening } from "../../src/server/party-opening-core";
 
 const ADMIN = process.env.DATABASE_ADMIN_URL;
 class Rollback extends Error {}
@@ -226,5 +226,66 @@ describe.skipIf(!ADMIN)("party opening balances", () => {
     expect(r.nothing).toMatch(/at least one amount/);
     expect(r.negative).toMatch(/enter a number/);
     expect(r.locked).toMatch(/financial year .* is closed/);
+  });
+
+  it("adds a new party and its opening together, or neither", async () => {
+    const r: Record<string, unknown> = {};
+    await rollback(sql, async (tx) => {
+      await setup(tx, "PNEW");
+      const parties = async () => Number((await tx<{ n: string }[]>`select count(*)::text as n from ex.party`)[0].n);
+      const vouchers = async () => Number((await tx<{ n: string }[]>`select count(*)::text as n from ex.voucher`)[0].n);
+      const before = { parties: await parties(), vouchers: await vouchers() };
+      const party = (name: string) => ({ fullName: name, partyForm: "BUSINESS" as const, isClient: true, isDepositor: true, phone: "98250 00000" });
+
+      // a refused opening (no rate) saves neither the party nor anything else
+      // (the refusal is caught outside the savepoint, so the savepoint rolls back as the real
+      // transaction would — caught inside, the savepoint would keep the half-made party)
+      r.refused = await refused(attempt(tx, () => createPartyWithOpening(tx, party("Kavya Holidays"),
+        { owesUsInr: "15000", handOver: { currency: "USD", units: "200", rate: "" }, nonce: nonce() })));
+      r.afterRefusal = { parties: await parties(), vouchers: await vouchers() };
+      r.kavyaMissing = (await tx`select 1 from ex.party where full_name = 'Kavya Holidays'`).length === 0;
+
+      // the same, with the rate typed: both are saved, and the opening reads back
+      const n1 = nonce();
+      const made = await createPartyWithOpening(tx, party("Kavya Holidays"),
+        { owesUsInr: "15000", handOver: { currency: "USD", units: "200", rate: "86.25" }, nonce: n1 });
+      r.made = made;
+      r.afterMade = { parties: await parties(), vouchers: await vouchers() };
+      const o = await liveOpening(tx, Number(made.id));
+      r.opening = o && { owes: o.owesUsInr, hand: o.handOver.map((c) => `${c.currency} ${c.units} @ ${c.rate} = ${c.inr}`), date: o.date };
+
+      // sent again with the same nonce — a double tap — is the same party, not a second one
+      const again = await createPartyWithOpening(tx, party("Kavya Holidays"),
+        { owesUsInr: "15000", handOver: { currency: "USD", units: "200", rate: "86.25" }, nonce: n1 });
+      r.again = { sameId: again.id === made.id, duplicate: again.duplicate, sameVoucher: again.opening.id === made.opening.id };
+      r.afterAgain = { parties: await parties(), vouchers: await vouchers() };
+
+      // a closed year: the party is not added either
+      const [{ fy }] = await tx<{ fy: string }[]>`select id as fy from ex.fy_period where fy_code = '2026-27'`;
+      await tx`select ex.fn_lock_fy(${Number(fy)}, 'Signed off by the CA')`;
+      try { await attempt(tx, () => createPartyWithOpening(tx, party("Late Arrival"), { owesUsInr: "100", nonce: nonce() })); r.locked = "NOT REFUSED"; }
+      catch (e) { r.locked = (e as Error).message; }
+      r.lateMissing = (await tx`select 1 from ex.party where full_name = 'Late Arrival'`).length === 0;
+
+      r.empty = [openingIsEmpty({ nonce: "x" }), openingIsEmpty({ owesUsInr: " ", handOver: { currency: "USD", units: "", rate: "" }, nonce: "x" }),
+        openingIsEmpty({ paidAheadInr: "5", nonce: "x" })];
+      r.emptyRefused = await refused(attempt(tx, () => createPartyWithOpening(tx, party("Nobody"), { nonce: nonce() })));
+      r.before = before;
+    });
+
+    const b = r.before as { parties: number; vouchers: number };
+    expect(r.refused).toMatch(/type the rate/);
+    expect(r.afterRefusal).toEqual(b);
+    expect(r.kavyaMissing).toBe(true);
+    expect(r.afterMade).toEqual({ parties: b.parties + 1, vouchers: b.vouchers + 1 });
+    expect((r.made as { partyCode: string }).partyCode).toMatch(/^P-\d{5}$/);
+    expect((r.made as { duplicate: boolean }).duplicate).toBe(false);
+    expect(r.opening).toEqual({ owes: "15000.00", hand: ["USD 200.00 @ 86.25 = 17250.00"], date: "2026-04-01" });
+    expect(r.again).toEqual({ sameId: true, duplicate: true, sameVoucher: true });
+    expect(r.afterAgain).toEqual(r.afterMade);
+    expect(r.locked).toMatch(/financial year .* is closed/);
+    expect(r.lateMissing).toBe(true);
+    expect(r.empty).toEqual([true, true, false]);
+    expect(r.emptyRefused).toMatch(/Nothing was entered/);
   });
 });

@@ -345,3 +345,94 @@ function fmt(iso: string): string {
 
 /** True for a voucher this module posted. */
 export const isPartyOpeningRef = (clientRef: string | null | undefined) => !!clientRef && clientRef.startsWith(OPENING_REF_PREFIX);
+
+// ------------------------------------------------------------------ the party insert
+// Shared by every way a party is added: the Parties form and API (services/parties.ts) and
+// "add a party with its opening balance" below, which inserts the party and posts its opening
+// in one transaction. It lives here, not in a file of its own, so the scenario script can still
+// load this one file with plain node.
+
+export type NewParty = {
+  partyCode?: string | null;
+  fullName: string;
+  partyForm: "INDIVIDUAL" | "BUSINESS";
+  isDepositor: boolean;
+  isClient: boolean;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  city?: string | null;
+  nationality?: string | null;
+  idProofType?: string | null;
+  idProofNumber?: string | null;
+  gstin?: string | null;
+  notes?: string | null;
+  isActive?: boolean;
+};
+
+/**
+ * Insert a party; the code is generated (P-00001) when not given. The digits are compared as
+ * numbers: compared as text, "5" beats "00006" and a company with codes of mixed widths got
+ * a code that already existed.
+ */
+export async function insertParty(tx: Tx, d: NewParty): Promise<{ id: string; partyCode: string }> {
+  if (!d.isClient && !d.isDepositor) throw new Error("A party must be a depositor, a client, or both");
+  const [{ code }] = await tx<{ code: string }[]>`
+    select 'P-' || lpad((coalesce(max(nullif(regexp_replace(party_code, '\\D', '', 'g'), '')::numeric), 0) + 1)::text, 5, '0') as code
+      from ex.party`;
+  const [row] = await tx<{ id: string; party_code: string }[]>`
+    insert into ex.party (party_code, full_name, party_form, is_depositor, is_client, phone, email, address, city,
+                          nationality, id_proof_type, id_proof_number, gstin, notes, is_active)
+    values (${d.partyCode || code}, ${d.fullName}, ${d.partyForm}, ${d.isDepositor}, ${d.isClient}, ${d.phone ?? null},
+            ${d.email ?? null}, ${d.address ?? null}, ${d.city ?? null}, ${d.nationality ?? null}, ${d.idProofType ?? null},
+            ${d.idProofNumber ?? null}, ${d.gstin ?? null}, ${d.notes ?? null}, ${d.isActive ?? true})
+    returning id, party_code`;
+  return { id: String(row.id), partyCode: row.party_code };
+}
+
+// ------------------------------------------------------------------ new party with its opening
+
+/** What the New party form sends for the opening — the party is not there yet, so no id. */
+export type NewPartyOpening = Omit<PartyOpeningInput, "partyId">;
+
+const blank = (v: unknown) => v === undefined || v === null || String(v).trim() === "";
+const blankLine = (c: CurrencyLine | null | undefined) => !c || (blank(c.units) && blank(c.rate));
+
+/** True when nothing was typed — the section was opened and left empty, which means "no opening". */
+export function openingIsEmpty(o: NewPartyOpening | null | undefined): boolean {
+  return !o || (blank(o.owesUsInr) && blank(o.paidAheadInr) && blankLine(o.handOver) && blankLine(o.depositorOwed));
+}
+
+/**
+ * Add a party and post its opening in the caller's one transaction. Every rule of
+ * postPartyOpening applies; if any refuses, the error rolls the whole transaction back and the
+ * party is not added either — nothing half-saved.
+ *
+ * Idempotent by the opening's nonce: the same attempt sent twice (a double tap, a retry after a
+ * dropped connection) finds the party it already made and returns that, instead of adding a
+ * second client with the same name.
+ */
+export async function createPartyWithOpening(
+  tx: Tx,
+  party: NewParty,
+  opening: NewPartyOpening,
+): Promise<{ id: string; partyCode: string; opening: { id: string; voucherNo: string; date: string }; duplicate: boolean }> {
+  const nonce = (opening.nonce ?? "").toString().trim();
+  if (!/^[A-Za-z0-9_-]{6,64}$/.test(nonce)) throw new OpeningRefused("Please try again");
+  if (openingIsEmpty(opening)) throw new OpeningRefused("Nothing was entered for the opening balance");
+
+  // client_ref is party-opening:<partyId>:<nonce>; the nonce never contains ':'
+  const [again] = await tx<{ party_id: string; party_code: string; id: string; voucher_no: string; d: string }[]>`
+    select p.id::text as party_id, p.party_code, v.id::text as id, v.voucher_no, to_char(v.voucher_date, 'YYYY-MM-DD') as d
+      from ex.voucher v
+      join ex.party p on p.id = split_part(v.client_ref, ':', 2)::bigint
+     where v.client_ref like ${OPENING_REF_PREFIX + "%"} and split_part(v.client_ref, ':', 3) = ${nonce}
+     limit 1`;
+  if (again) {
+    return { id: again.party_id, partyCode: again.party_code, opening: { id: again.id, voucherNo: again.voucher_no, date: again.d }, duplicate: true };
+  }
+
+  const made = await insertParty(tx, party);
+  const posted = await postPartyOpening(tx, { ...opening, partyId: Number(made.id), nonce });
+  return { ...made, opening: { id: posted.id, voucherNo: posted.voucherNo, date: posted.date }, duplicate: false };
+}

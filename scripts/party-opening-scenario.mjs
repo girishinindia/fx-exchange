@@ -14,7 +14,7 @@
 import { hash } from "@node-rs/argon2";
 import { writeFileSync } from "node:fs";
 import postgres from "postgres";
-import { listOpenings, liveOpening, OpeningRefused, postPartyOpening } from "../src/server/party-opening-core.ts";
+import { createPartyWithOpening, listOpenings, liveOpening, OpeningRefused, postPartyOpening } from "../src/server/party-opening-core.ts";
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
@@ -211,14 +211,30 @@ const w2 = await open({ partyId: party["Ravi Tours"].id, owesUsInr: "7500" });
 log(`  ${w2.voucherNo}  Ravi Tours owes us Rs 7,500.00 — accepted, because the first one no longer counts`);
 log(`  Ravi Tours owes: Rs ${money(await owes(party["Ravi Tours"].id))}`);
 
+head("STEP 5 — A NEW CLIENT ADDED WITH THEIR OPENING, IN ONE GO");
+const partyCount = () => t(async (tx) => Number((await tx`select count(*)::text as n from ex.party`)[0].n));
+const nisha = { fullName: "Nisha Travels", partyForm: "BUSINESS", isClient: true, isDepositor: true, phone: "98250 22222" };
+const before5 = await partyCount();
+log(`  parties before: ${before5}`);
+log(`  New party "Nisha Travels" with an opening of Rs 12,000.00 owed and USD 50.00 to hand over, rate left empty`);
+log(`  -> ${await refusal(() => t((tx) => createPartyWithOpening(tx, nisha, { owesUsInr: "12000", handOver: { currency: "USD", units: "50", rate: "" }, nonce: nonce() })))}`);
+log(`  parties after the refusal: ${await partyCount()} — the party was not added either`);
+const n5 = nonce();
+const made5 = await t((tx) => createPartyWithOpening(tx, nisha, { owesUsInr: "12000", nonce: n5 }));
+log(`  the same, with only the rupees: ${made5.partyCode} Nisha Travels added and ${short(made5.opening.voucherNo)} posted, dated ${made5.opening.date}`);
+const again5 = await t((tx) => createPartyWithOpening(tx, nisha, { owesUsInr: "12000", nonce: n5 }));
+log(`  sent again with the same attempt (a double tap): ${again5.partyCode}, ${again5.duplicate ? "the party already made — nothing new" : "A SECOND PARTY"}`);
+log(`  parties now: ${await partyCount()} (one more than before)   Nisha owes Rs ${money(await owes(Number(made5.id)))}`);
+
 head("DO THE BOOKS AGREE");
 const [tb] = await t((tx) => tx`select sum(debit_inr)::text as dr, sum(credit_inr)::text as cr from ex.v_trial_balance`);
 log(`  trial balance  Dr Rs ${money(tb.dr)}  =  Cr Rs ${money(tb.cr)}   ${Number(tb.dr) === Number(tb.cr) ? "AGREES" : "DOES NOT AGREE"}`);
 const [eq] = await t((tx) => tx`select (-coalesce(sum(case when l.dc = 'D' then l.inr_amount else -l.inr_amount end), 0))::text as b
   from ex.voucher_line l join ex.account a on a.id = l.account_id where a.code = 'OB-EQUITY'`);
 log(`  Opening Balance Equity  Rs ${money(eq.b)}`);
-log(`    = 4,29,000.00 company + 18,400.00 Divya − 25,000.00 Sunrise − 43,000.00 Coral − 86,000.00 Mehta + 7,500.00 Ravi`);
-log(`    = ${money(429000 + 18400 - 25000 - 43000 - 86000 + 7500)}   ${Number(eq.b) === 429000 + 18400 - 25000 - 43000 - 86000 + 7500 ? "AGREES" : "DOES NOT AGREE"}`);
+log(`    = 4,29,000.00 company + 18,400.00 Divya − 25,000.00 Sunrise − 43,000.00 Coral − 86,000.00 Mehta + 7,500.00 Ravi + 12,000.00 Nisha`);
+const eqWant = 429000 + 18400 - 25000 - 43000 - 86000 + 7500 + 12000;
+log(`    = ${money(eqWant)}   ${Number(eq.b) === eqWant ? "AGREES" : "DOES NOT AGREE"}`);
 const [pl] = await t((tx) => tx`select (-coalesce(sum(case when l.dc = 'D' then l.inr_amount else -l.inr_amount end), 0))::text as b
   from ex.voucher_line l join ex.account a on a.id = l.account_id where a.account_group in ('INCOME', 'ROUNDING')`);
 log(`  earned so far Rs ${money(pl.b)} — Sunrise's deal at 87.00 against stock at 86.00, and Mehta paid at 85.80`);

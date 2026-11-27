@@ -57,3 +57,12 @@ export async function postOpening(s: Session, input: PartyOpeningInput) {
   await assertPermission("voucher.create", s);
   return withTenant(await tenantOf(s), (tx) => postPartyOpening(tx, input));
 }
+
+/** What the New party form needs to offer an opening: the date it will carry and the currencies. */
+export async function newPartyOpeningInfo(s: Session) {
+  await assertPermission("party.view", s);
+  return withTenant(await tenantOf(s), async (tx) => {
+    const c = await currencies(tx);
+    return { asOn: await asOnDate(tx), baseCurrency: c.base, currencies: c.cur };
+  });
+}
