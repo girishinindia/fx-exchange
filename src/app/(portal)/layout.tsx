@@ -1,5 +1,4 @@
 import { ModeSwitch } from "@/components/layout/ModeSwitch";
-import { ShortcutHelpButton } from "@/components/layout/ShortcutHelpButton";
 import { Shortcuts } from "@/components/layout/Shortcuts";
 import { getPermissions } from "@/lib/permissions";
 import { allowedShortcuts } from "@/lib/shortcuts";
@@ -27,7 +26,6 @@ export default async function PortalLayout({ children }: LayoutProps<"/">) {
     return (
       <div className="min-h-dvh bg-slate-50">
         <SimpleHeader companyName={company.name} userName={session.userName} isAdmin={session.userType === "ADMIN"}>
-          <ShortcutHelpButton onDark />
           <ModeSwitch current="simple" onDark />
         </SimpleHeader>
         <main className="mx-auto max-w-7xl p-4 lg:p-6 space-y-6">{children}</main>

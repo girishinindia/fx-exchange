@@ -5,7 +5,6 @@ import { Icon } from "@/components/ui";
 import { QuickCreate, type QuickAction } from "@/components/layout/QuickCreate";
 import { signOut } from "@/app/actions/auth";
 import { ModeSwitch } from "@/components/layout/ModeSwitch";
-import { ShortcutHelpButton } from "@/components/layout/ShortcutHelpButton";
 
 function initials(name: string) {
   return name
@@ -46,17 +45,17 @@ export async function Topbar({ session }: { session: Session }) {
           minLength={2}
           maxLength={60}
           aria-label="Search"
-          className="w-full rounded-lg border border-sky-100 bg-sky-50/70 pl-9 pr-3 py-2 text-sm placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-200"
-          placeholder="Search voucher no., depositor, client, mobile…   press /"
+          className="w-full rounded-lg border border-sky-100 bg-sky-50/70 pl-9 pr-10 py-2 text-sm placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-200"
+          placeholder="Search voucher no., depositor, client, mobile…"
         />
+        <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded-md border border-slate-300 border-b-[3px] bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold leading-none text-slate-500 sm:block">/</kbd>
       </form>
       <div className="ml-auto flex items-center gap-3">
         {session.preview && <span className="rounded-full bg-amber-100 text-amber-800 px-3 py-1 text-xs font-medium">Preview mode (dev only)</span>}
-        <ShortcutHelpButton />
         <ModeSwitch current="full" />
         <QuickCreate actions={actions} />
         <Link href="/profile" className="flex items-center gap-2 pl-2 border-l border-sky-100">
-          <div className="h-9 w-9 rounded-full bg-sky-100 text-sky-700 grid place-items-center font-semibold text-sm">{initials(session.userName)}</div>
+          <div className="h-9 w-9 shrink-0 aspect-square rounded-full bg-sky-100 text-sky-700 grid place-items-center font-semibold text-sm">{initials(session.userName)}</div>
           <div className="hidden md:block leading-tight">
             <div className="text-sm font-semibold">{session.userName}</div>
             <div className="text-[11px] text-slate-500">{session.userType === "ADMIN" ? "Admin" : "User"}</div>

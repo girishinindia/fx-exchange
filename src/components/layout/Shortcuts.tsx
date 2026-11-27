@@ -192,8 +192,15 @@ export function Shortcuts({ items }: { items: Shortcut[] }) {
         {toast && <div className="rounded-full bg-slate-900 px-4 py-2 text-sm text-white shadow-lg">{toast}</div>}
       </div>
 
+      {/* the round ⌨ button, bottom-right on every page — the same list as ? */}
+      <button type="button" onClick={() => setHelp(true)} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"
+        className="no-print fixed bottom-4 right-4 z-40 grid h-12 w-12 place-items-center rounded-full bg-sky-600 text-white shadow-lg shadow-sky-600/30 transition hover:bg-sky-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-sky-200">
+        <Icon name="fa-keyboard" className="text-lg" />
+        <span className="absolute -right-1 -top-1 rounded-full border border-sky-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-sky-700">?</span>
+      </button>
+
       {inForm && !help && !ledger && (
-        <div className="no-print pointer-events-none fixed bottom-4 right-4 z-40 hidden items-center gap-1.5 rounded-full border border-sky-100 bg-white/95 px-3 py-1.5 text-xs text-slate-500 shadow sm:flex">
+        <div className="no-print pointer-events-none fixed bottom-6 right-20 z-40 hidden items-center gap-1.5 rounded-full border border-sky-100 bg-white/95 px-3 py-1.5 text-xs text-slate-500 shadow sm:flex">
           <Keys keys={["Ctrl", "Enter"]} /> save <span className="mx-1 text-slate-300">·</span> <Kbd k="Esc" /> leave the box
         </div>
       )}

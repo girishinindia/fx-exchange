@@ -64,21 +64,26 @@ export function SimpleHeader({ companyName, userName, isAdmin, children }: { com
           ))}
         </nav>
         <div className="ml-auto flex min-w-0 items-center gap-2">
-          <form action="/search" role="search" className="relative hidden min-w-0 shrink lg:block">
-            <Icon name="fa-magnifying-glass" className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-white/70" />
-            <input type="search" name="q" required minLength={2} maxLength={60} aria-label="Search" placeholder="Voucher, party, mobile…"
-              className="w-full min-w-[7rem] max-w-56 rounded-full border border-white/25 bg-white/15 py-1.5 pl-8 pr-3 text-sm text-white placeholder:text-white/60 focus:bg-white focus:text-slate-900 focus:placeholder:text-slate-400 focus:outline-none" />
-          </form>
           <Link href="/more" className={cn("whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold", active("/more") ? "bg-white text-sky-700" : "text-white/85 hover:bg-white/15")}>
             <Icon name="fa-ellipsis" className="text-xs sm:mr-1" /><span className="hidden sm:inline">More</span>
           </Link>
           {/* The portal switch is the accountant's control; on a phone-width browser the five
               words and More are what matter, and the row has no space to spare for it. */}
           <span className="hidden items-center gap-2 sm:flex">{children}</span>
-          <Link href="/profile" title={userName} className="grid h-8 w-8 place-items-center rounded-full bg-white/20 text-xs font-bold">
+          <Link href="/profile" title={userName} className="grid aspect-square h-8 w-8 shrink-0 place-items-center rounded-full bg-white/20 text-xs font-bold">
             {userName.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase()}
           </Link>
         </div>
+      </div>
+      {/* Search has a row of its own: squeezed between the tabs and More it ran under them, and
+          it was hidden below laptop width. Here it is the full width at every size. */}
+      <div className="border-b border-sky-100 bg-white">
+        <form action="/search" role="search" data-no-save-key className="relative mx-auto max-w-7xl px-3 py-2 lg:px-6">
+          <Icon name="fa-magnifying-glass" className="pointer-events-none absolute left-6 top-1/2 -translate-y-1/2 text-sm text-slate-400 lg:left-9" />
+          <input type="search" name="q" required minLength={2} maxLength={60} aria-label="Search" placeholder="Search voucher no., depositor, client, mobile…"
+            className="w-full rounded-lg border border-sky-100 bg-sky-50/70 py-2 pl-9 pr-12 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-200" />
+          <kbd className="pointer-events-none absolute right-6 top-1/2 hidden -translate-y-1/2 rounded-md border border-slate-300 border-b-[3px] bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold leading-none text-slate-500 sm:block lg:right-9">/</kbd>
+        </form>
       </div>
     </header>
   );
