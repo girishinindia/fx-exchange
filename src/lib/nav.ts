@@ -23,6 +23,7 @@ export const NAV: NavGroup[] = [
       { href: "/vouchers", icon: "fa-file-lines", label: "Vouchers", phase: 7 },
       { href: "/accounts", icon: "fa-sitemap", label: "Chart of accounts", phase: 7 },
       { href: "/opening", icon: "fa-flag-checkered", label: "Opening balance", phase: 7, adminOnly: true },
+      { href: "/parties/opening", icon: "fa-user-clock", label: "Party opening balances", phase: 7 },
     ],
   },
   {

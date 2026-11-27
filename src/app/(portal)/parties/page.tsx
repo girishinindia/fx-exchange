@@ -29,7 +29,12 @@ export default async function PartiesPage({ searchParams }: PageProps<"/parties"
         title="Depositors & clients"
         crumbs={["Parties"]}
         subtitle="Depositors bring in currency and are owed rupees. Clients buy currency and pay rupees. A firm can be both."
-        actions={perms.has("party.manage") && <LinkButton href="/parties/new" icon="fa-plus">Add party</LinkButton>}
+        actions={
+          <span className="flex flex-wrap gap-2">
+            <LinkButton href="/parties/opening" icon="fa-user-clock" variant="ghost">Opening balances</LinkButton>
+            {perms.has("party.manage") && <LinkButton href="/parties/new" icon="fa-plus">Add party</LinkButton>}
+          </span>
+        }
       />
       <Card>
         <form className="flex flex-wrap items-end gap-3">

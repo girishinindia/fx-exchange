@@ -12,6 +12,7 @@ import { withTenant } from "@/lib/db";
 import { tenantOf } from "@/lib/session";
 import { partyBalances, partyLedger } from "@/server/services/ledger";
 import { getParty } from "@/server/services/parties";
+import { partyOpening } from "@/server/services/party-opening";
 
 type Earned = {
   funded_deals: number; currency_dealt: string; cost_of_that: string;
@@ -52,6 +53,10 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
         return [e ?? null, due, cy ?? null] as const;
       })
     : [null, [] as { currency_code: string; fx_due: string; inr_value: string }[], null];
+
+  // what they owed, or were owed, on the day the books started — or the way to add it
+  const op = party.party_code === "WALK-IN" ? null : await partyOpening(s, Number(id));
+  const canOpen = perms.has("party.manage") && perms.has("voucher.create");
 
   const mine = balances.filter((b) => b.party_id === String(party.id));
   const receivable = mine.filter((b) => b.account_group === "RECEIVABLE").reduce((a, b) => a + Number(b.balance_inr), 0);
@@ -98,6 +103,27 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
             sub={owedFx.length ? `carried at ${formatINR(payable, { decimals: 0 })}` : balanceLabel(-payable, "DEPOSITOR")} />
         )}
       </div>
+
+      {op && (op.opening || canOpen) && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm">
+          <span className="font-semibold text-slate-900"><Icon name="fa-flag-checkered" className="mr-1.5 text-slate-400" />Opening balance</span>
+          {op.opening ? (
+            <>
+              <span className="text-slate-500">as on {fmtDate(op.opening.date)}</span>
+              {op.opening.owesUsInr && <span>owed to us <b>{formatINR(op.opening.owesUsInr)}</b></span>}
+              {op.opening.paidAheadInr && <span>paid ahead <b>{formatINR(op.opening.paidAheadInr)}</b></span>}
+              {op.opening.handOver.map((c) => <span key={"h" + c.currency}>to hand over <b>{formatQty(c.units)} {c.currency}</b> @ {formatRate(Number(c.rate))}</span>)}
+              {op.opening.depositorOwed.map((c) => <span key={"d" + c.currency}>we owe <b>{formatQty(c.units)} {c.currency}</b> @ {formatRate(Number(c.rate))}</span>)}
+              <Link href={`/vouchers/${op.opening.voucherId}`} className="ml-auto font-semibold text-sky-700 hover:underline">{op.opening.voucherNo.split("/").slice(-2).join("/")}</Link>
+            </>
+          ) : (
+            <>
+              <span className="text-slate-500">none — if {party.full_name} owed, or was owed, anything on {fmtDate(op.asOn.date)}, enter it once</span>
+              <LinkButton href={`/parties/opening?q=${encodeURIComponent(party.party_code)}&party=${party.id}`} icon="fa-plus" variant="ghost" className="ml-auto">Add opening</LinkButton>
+            </>
+          )}
+        </div>
+      )}
 
       {cycle && (
         <Card title={`${party.full_name}'s money, round the loop`} icon="fa-rotate"

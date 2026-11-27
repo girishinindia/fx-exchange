@@ -41,6 +41,10 @@ export default async function OpeningPage({ searchParams }: PageProps<"/opening"
           Opening balance <Link href={`/vouchers/${existing.id}`} className="underline font-medium">{existing.voucher_no}</Link> was posted for {formatINR(existing.total_inr)}.
           It is posted once and never again — any later correction is a journal voucher.
         </Note>
+        <Note icon="fa-user-clock">
+          What each client or depositor owed, or was owed, on the first day is entered per party, under{" "}
+          <Link href="/parties/opening" className="underline font-medium">Party opening balances</Link>.
+        </Note>
       </>
     );
   }
@@ -59,7 +63,9 @@ export default async function OpeningPage({ searchParams }: PageProps<"/opening"
         </Card>
         <p className="text-xs text-slate-500">
           <Icon name="fa-circle-info" className="mr-1" />
-          Started with money already owed to you or by you — clients mid-way through a deal, depositors from before? Whoever keeps the books can use the{" "}
+          Clients or depositors who owed, or were owed, something on the first day? Enter them one by one under{" "}
+          <Link href="/parties/opening" className="text-sky-700 underline">Party opening balances</Link> — they can be added
+          before or after this. Whoever keeps the books can also use the{" "}
           <Link href="/opening?full=1" className="text-sky-700 underline">full opening voucher</Link> instead.
         </p>
       </>

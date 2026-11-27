@@ -3,6 +3,7 @@ import { withTenant } from "@/lib/db";
 import { assertPermission, hasPermission, PermissionError } from "@/lib/permissions";
 import { tenantOf, type Session } from "@/lib/session";
 import { postVoucher } from "./ledger";
+import { isPartyOpeningRef } from "@/server/party-opening-core";
 
 /**
  * The day sheet — the client's whiteboard read off the ledger.
@@ -81,12 +82,12 @@ export async function daySheet(s: Session, date?: string): Promise<DaySheet> {
     // the day's vouchers, oldest first, with the deal / deposit behind each where there is one
     const vouchers = await tx<{
       id: string; voucher_no: string; voucher_type: string; status: string; time: string; party_id: string | null; party_name: string | null;
-      narration: string | null; reference_no: string | null; reversal_of_no: string | null;
+      narration: string | null; reference_no: string | null; reversal_of_no: string | null; client_ref: string | null;
       deal_cur: string | null; deal_fx: string | null; deal_rate: string | null; deal_margin: string | null; deal_src: string | null; deal_src_amount: string | null; deal_cost: string | null;
       dep_cur: string | null; dep_fx: string | null; dep_rate: string | null; dep_recv_cur: string | null; dep_recv: string | null; dep_kept: boolean | null;
     }[]>`
       select v.id, v.voucher_no, v.voucher_type, v.status, to_char(v.posted_at at time zone ${co.tz}, 'HH24:MI') as time,
-             v.party_id, p.full_name as party_name, v.narration, v.reference_no, rv.voucher_no as reversal_of_no,
+             v.party_id, p.full_name as party_name, v.narration, v.reference_no, rv.voucher_no as reversal_of_no, v.client_ref,
              trim(d.fx_currency) as deal_cur, d.fx_amount::text as deal_fx, d.fx_to_inr_rate::text as deal_rate, d.margin_inr::text as deal_margin,
              trim(d.src_currency) as deal_src, d.src_amount::text as deal_src_amount, d.src_cost_inr::text as deal_cost,
              trim(dp.currency_code) as dep_cur, dp.fx_amount::text as dep_fx, dp.manual_rate::text as dep_rate,
@@ -194,7 +195,17 @@ export async function daySheet(s: Session, date?: string): Promise<DaySheet> {
         }
         case "JOURNAL": {
           const moved = columns.filter((c) => c.isBase && cells[c.code] && num(cells[c.code].inr) !== 0);
-          if (moved.length === 2 && pl.length === 0) {
+          if (isPartyOpeningRef(v.client_ref)) {
+            // a party's opening balance: no drawer moves, so say what it is instead
+            line = "Opening";
+            const bits: string[] = [];
+            for (const l of pl) {
+              if (l.group === "RECEIVABLE") bits.push(l.inr > 0 ? `owed to us ${fmtInr(l.inr)}` : `paid ahead ${fmtInr(-l.inr)}`);
+              if (l.group === "CURRENCY_PAYABLE") bits.push(`to hand over ${fmtQty(Math.abs(l.fx))} ${l.currency}`);
+              if (l.group === "PAYABLE") bits.push(`we owe ${fmtQty(Math.abs(l.fx))} ${l.currency}`);
+            }
+            remark = `opening balance of ${who}` + (bits.length ? ` · ${bits.join(" · ")}` : "");
+          } else if (moved.length === 2 && pl.length === 0) {
             line = "Cash⇄Bank";
             const to = moved.find((c) => num(cells[c.code].inr) > 0)!, from = moved.find((c) => num(cells[c.code].inr) < 0)!;
             remark = `${fmtInr(num(cells[to.code].inr))} ${from.kind === "CASH" ? "drawer → bank" : "bank → drawer"}` + (v.narration ? ` · ${v.narration}` : "");
@@ -212,7 +223,7 @@ export async function daySheet(s: Session, date?: string): Promise<DaySheet> {
         case "REVALUATION": { line = "Restated"; remark = v.narration || "stock restated at closing rates"; break; }
         case "OPENING": { line = "Opening"; remark = v.narration || "opening balance"; break; }
       }
-      if (v.reference_no) remark += ` · ref ${v.reference_no}`;
+      if (v.reference_no && !isPartyOpeningRef(v.client_ref)) remark += ` · ref ${v.reference_no}`;
       remark += ` · ${v.voucher_no.split("/").slice(-2).join("/")}`;
       return {
         voucherId: String(v.id), voucherNo: v.voucher_no, type: v.voucher_type, status: v.status, line, time: v.time,
