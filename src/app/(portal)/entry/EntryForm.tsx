@@ -17,6 +17,8 @@ export type LineKind = "buy" | "sell" | "expense" | "transfer";
 
 type Props = {
   mode: LineKind;
+  /** the W key: open on Sell with the walk-in customer already chosen */
+  walkInFirst?: boolean;
   parties: PartyOpt[];
   currencies: string[];      // every currency the desk deals in, the dealing currency first
   deposits: DepositOpt[];    // oldest first, with something left, any currency
@@ -47,7 +49,7 @@ export function EntryForm(p: Props) {
 
   // party
   const [q, setQ] = useState("");
-  const [party, setParty] = useState<PartyOpt | null>(null);
+  const [party, setParty] = useState<PartyOpt | null>(() => (p.walkInFirst && p.mode === "sell" && p.canSell ? p.parties.find((x) => x.walk_in) ?? null : null));
   const [open, setOpen] = useState(false);
   const partyRef = useRef<HTMLInputElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
@@ -135,7 +137,8 @@ export function EntryForm(p: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, router]);
 
-  useEffect(() => { partyRef.current?.focus(); }, []);
+  // with the walk-in already chosen the next box to fill is the amount
+  useEffect(() => { (party?.walk_in ? amountRef.current : partyRef.current)?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cashFor = (cur: string) => p.cash.filter((c) => c.currency_code.trim() === cur);
   const fieldCls = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-200";

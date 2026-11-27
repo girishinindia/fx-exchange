@@ -1,4 +1,8 @@
 import { ModeSwitch } from "@/components/layout/ModeSwitch";
+import { ShortcutHelpButton } from "@/components/layout/ShortcutHelpButton";
+import { Shortcuts } from "@/components/layout/Shortcuts";
+import { getPermissions } from "@/lib/permissions";
+import { allowedShortcuts } from "@/lib/shortcuts";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { SimpleHeader } from "@/components/layout/SimpleHeader";
 import { Topbar } from "@/components/layout/Topbar";
@@ -15,15 +19,20 @@ export default async function PortalLayout({ children }: LayoutProps<"/">) {
   const session = await requireSession();
   const company = await getCompanyInfo(session);
   const mode = await getUiMode();
+  // the keys this person may use — the same permissions the pages themselves ask for
+  const perms = session.preview ? new Set<string>() : await getPermissions(session);
+  const keys = allowedShortcuts(perms, { isAdmin: session.userType === "ADMIN", mode });
 
   if (mode === "simple") {
     return (
       <div className="min-h-dvh bg-slate-50">
         <SimpleHeader companyName={company.name} userName={session.userName} isAdmin={session.userType === "ADMIN"}>
+          <ShortcutHelpButton onDark />
           <ModeSwitch current="simple" onDark />
         </SimpleHeader>
         <main className="mx-auto max-w-7xl p-4 lg:p-6 space-y-6">{children}</main>
         <footer className="no-print px-6 py-4 text-xs text-slate-400 text-center">FX Desk · Simple portal · © Genius ITens</footer>
+        <Shortcuts items={keys} />
       </div>
     );
   }
@@ -36,6 +45,7 @@ export default async function PortalLayout({ children }: LayoutProps<"/">) {
         <main className="flex-1 p-4 lg:p-6 space-y-6">{children}</main>
         <footer className="no-print px-6 py-4 text-xs text-slate-400 border-t border-sky-100 bg-white">FX Desk · Currency Exchange Management · © Genius ITens</footer>
       </div>
+      <Shortcuts items={keys} />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { Icon } from "@/components/ui";
 import { QuickCreate, type QuickAction } from "@/components/layout/QuickCreate";
 import { signOut } from "@/app/actions/auth";
 import { ModeSwitch } from "@/components/layout/ModeSwitch";
+import { ShortcutHelpButton } from "@/components/layout/ShortcutHelpButton";
 
 function initials(name: string) {
   return name
@@ -21,22 +22,22 @@ function initials(name: string) {
  * will then refuse.
  */
 const QUICK: Array<QuickAction & { need: string }> = [
-  { href: "/deposits/new",    icon: "fa-down-long",           label: "Deposit",         hint: "A depositor brings currency in",   need: "voucher.create" },
-  { href: "/deals/new",       icon: "fa-right-left",          label: "Deal",            hint: "Sell currency to a client",        need: "deal.manage" },
-  { href: "/payouts/new",     icon: "fa-money-bill-transfer", label: "Currency payout", hint: "Hand currency over to a client",   need: "voucher.create" },
-  { href: "/receipts/new",    icon: "fa-inbox",               label: "Receipt",         hint: "A client pays rupees",             need: "voucher.create" },
-  { href: "/settlements/new", icon: "fa-up-long",             label: "Settlement",      hint: "Pay a depositor what is owed",     need: "voucher.create" },
+  { href: "/deposits/new",    icon: "fa-down-long",           label: "Deposit",         hint: "A depositor brings currency in",   need: "voucher.create", key: "D" },
+  { href: "/deals/new",       icon: "fa-right-left",          label: "Deal",            hint: "Sell currency to a client",        need: "deal.manage", key: "S" },
+  { href: "/payouts/new",     icon: "fa-money-bill-transfer", label: "Currency payout", hint: "Hand currency over to a client",   need: "voucher.create", key: "H" },
+  { href: "/receipts/new",    icon: "fa-inbox",               label: "Receipt",         hint: "A client pays rupees",             need: "voucher.create", key: "R" },
+  { href: "/settlements/new", icon: "fa-up-long",             label: "Settlement",      hint: "Pay a depositor what is owed",     need: "voucher.create", key: "P" },
 ];
 
 export async function Topbar({ session }: { session: Session }) {
   // In preview there is no real user to ask about, so offer nothing rather than guess.
   const perms = session.preview ? new Set<string>() : await getPermissions(session);
   const actions: QuickAction[] = QUICK.filter((a) => perms.has(a.need))
-    .map((a): QuickAction => ({ href: a.href, icon: a.icon, label: a.label, hint: a.hint }));
+    .map((a): QuickAction => ({ href: a.href, icon: a.icon, label: a.label, hint: a.hint, key: a.key }));
 
   return (
     <header className="h-16 bg-white border-b border-sky-100 flex items-center gap-4 px-4 lg:px-6 sticky top-0 z-20">
-      <form action="/search" role="search" className="relative flex-1 max-w-md">
+      <form action="/search" role="search" className="relative flex-1 max-w-md" data-no-save-key>
         <Icon name="fa-magnifying-glass" className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" />
         <input
           type="search"
@@ -46,11 +47,12 @@ export async function Topbar({ session }: { session: Session }) {
           maxLength={60}
           aria-label="Search"
           className="w-full rounded-lg border border-sky-100 bg-sky-50/70 pl-9 pr-3 py-2 text-sm placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-200"
-          placeholder="Search voucher no., depositor, client, mobile…"
+          placeholder="Search voucher no., depositor, client, mobile…   press /"
         />
       </form>
       <div className="ml-auto flex items-center gap-3">
         {session.preview && <span className="rounded-full bg-amber-100 text-amber-800 px-3 py-1 text-xs font-medium">Preview mode (dev only)</span>}
+        <ShortcutHelpButton />
         <ModeSwitch current="full" />
         <QuickCreate actions={actions} />
         <Link href="/profile" className="flex items-center gap-2 pl-2 border-l border-sky-100">

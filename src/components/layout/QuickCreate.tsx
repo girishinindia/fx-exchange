@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { cn, Icon } from "@/components/ui";
+import { Kbd } from "@/components/layout/Shortcuts";
 
-export type QuickAction = { href: string; icon: string; label: string; hint: string };
+export type QuickAction = { href: string; icon: string; label: string; hint: string; key?: string };
 
 /**
  * The topbar's one-click way into the day's work.
@@ -66,6 +67,7 @@ export function QuickCreate({ actions }: { actions: QuickAction[] }) {
                 <span className="block text-sm font-medium text-slate-800">{a.label}</span>
                 <span className="block text-xs text-slate-500">{a.hint}</span>
               </span>
+              {a.key && <Kbd k={a.key} className="ml-auto mt-0.5" />}
             </Link>
           ))}
         </div>

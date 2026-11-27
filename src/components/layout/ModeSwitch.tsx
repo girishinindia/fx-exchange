@@ -5,7 +5,7 @@ import { Icon } from "@/components/ui";
 export function ModeSwitch({ current, onDark = false }: { current: "simple" | "full"; onDark?: boolean }) {
   const toFull = current === "simple";
   return (
-    <form action={setUiModeAction}>
+    <form action={setUiModeAction} data-mode-switch data-no-save-key>
       <input type="hidden" name="mode" value={toFull ? "full" : "simple"} />
       <button type="submit"
         title={toFull ? "The full portal — every menu, for the accountant" : "The simple portal — Entry · Home · Money · People · Reports"}

@@ -74,7 +74,7 @@ export function SimpleHeader({ companyName, userName, isAdmin, children }: { com
           </Link>
           {/* The portal switch is the accountant's control; on a phone-width browser the five
               words and More are what matter, and the row has no space to spare for it. */}
-          <span className="hidden sm:flex">{children}</span>
+          <span className="hidden items-center gap-2 sm:flex">{children}</span>
           <Link href="/profile" title={userName} className="grid h-8 w-8 place-items-center rounded-full bg-white/20 text-xs font-bold">
             {userName.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase()}
           </Link>

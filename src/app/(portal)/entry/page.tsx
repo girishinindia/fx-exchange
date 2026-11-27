@@ -25,6 +25,8 @@ export default async function EntryPage({ searchParams }: PageProps<"/entry">) {
   const company = await getCompanyInfo(s);
   const sp = await searchParams;
   const mode: LineKind = sp.mode === "buy" ? "buy" : sp.mode === "expense" ? "expense" : sp.mode === "transfer" ? "transfer" : "sell";
+  // ?party=walk-in — the W key: a counter sale with the walk-in customer already picked
+  const walkInFirst = mode === "sell" && sp.party === "walk-in";
   const today = todayISO();
   const date = typeof sp.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : today;
   const canEnter = perms.has("deal.manage") || perms.has("voucher.create");
@@ -58,7 +60,7 @@ export default async function EntryPage({ searchParams }: PageProps<"/entry">) {
     <div className="space-y-4">
       {canEnter && isToday ? (
         <Card>
-          <EntryForm mode={mode} parties={parties} currencies={currencies} deposits={deposits} cash={cash} expenseHeads={expenseHeads}
+          <EntryForm key={`${mode}${walkInFirst ? "-walk-in" : ""}`} mode={mode} walkInFirst={walkInFirst} parties={parties} currencies={currencies} deposits={deposits} cash={cash} expenseHeads={expenseHeads}
             base={company.baseCurrency} primary={company.primaryCurrency} today={today}
             canSell={perms.has("deal.manage")} canCreate={perms.has("voucher.create")} />
         </Card>
