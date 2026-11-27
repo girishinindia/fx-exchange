@@ -993,34 +993,64 @@ export const REPORTS: Record<string, ReportDef> = {
 
   settlements: {
     title: "Settlement register",
-    description: "Every rupee payment made to a depositor in the period.",
+    description: "Every payment made to a depositor in the period: the currency settled, the rupees paid, what it stood at in the books, and the gain or loss on the rate.",
     icon: "fa-up-long",
     group: "Registers",
     params: ["period", "q"],
     async run(tx, p) {
       const like = p.q ? `%${p.q}%` : null;
-      const rows = await tx<{ voucher_no: string; voucher_date: string; full_name: string; reference_no: string | null; narration: string | null; total_inr: string }[]>`
+      // A settlement voucher has three kinds of line: the depositor's account debited with what
+      // the promise was carried at, the cash or bank account credited with the rupees that left,
+      // and the difference to FX Margin (a gain) or Exchange Loss. "Paid" is the second — the
+      // voucher's total would be the first whenever the rate moved in the desk's favour.
+      const rows = await tx<{
+        voucher_no: string; voucher_date: string; full_name: string; reference_no: string | null; narration: string | null;
+        currency: string | null; fx: string | null; released: string | null; paid: string | null;
+      }[]>`
         select v.voucher_no, to_char(v.voucher_date, 'YYYY-MM-DD') as voucher_date, pa.full_name,
-               v.reference_no, v.narration, v.total_inr
+               v.reference_no, v.narration,
+               max(trim(l.currency_code)) filter (where a.account_group = 'PAYABLE')                    as currency,
+               sum(l.fx_amount)  filter (where a.account_group = 'PAYABLE' and l.dc = 'D')               as fx,
+               sum(l.inr_amount) filter (where a.account_group = 'PAYABLE' and l.dc = 'D')               as released,
+               sum(case when l.dc = 'C' then l.inr_amount else -l.inr_amount end)
+                                 filter (where a.account_group = 'CASH_BANK')                            as paid
           from ex.voucher v
           join ex.party pa on pa.id = v.party_id
+          join ex.voucher_line l on l.voucher_id = v.id
+          join ex.account a on a.id = l.account_id
          where v.voucher_type = 'SETTLEMENT' and v.status = 'POSTED'
            and v.voucher_date between ${p.from}::date and ${p.to}::date
            and (${like}::text is null or pa.full_name ilike ${like} or v.voucher_no ilike ${like} or v.reference_no ilike ${like})
+         group by v.id, v.voucher_no, v.voucher_date, pa.full_name, v.reference_no, v.narration
          order by v.voucher_date, v.id`;
       const columns: Col[] = [
         { key: "voucher", label: "Voucher", type: "text" },
         { key: "date", label: "Date", type: "date" },
         { key: "depositor", label: "Depositor", type: "text" },
+        { key: "currency", label: "Currency", type: "text" },
+        { key: "settled", label: "Settled", type: "qty" },        // currencies never add up
+        { key: "rate", label: "Rate", type: "rate" },
+        { key: "amount", label: "Paid (₹)", type: "money", total: true },
+        { key: "released", label: "Book value (₹)", type: "money", total: true },
+        { key: "gain", label: "Gain / loss (₹)", type: "money", total: true },
         { key: "reference", label: "Reference", type: "text" },
         { key: "narration", label: "Narration", type: "text" },
-        { key: "amount", label: "Paid (₹)", type: "money", total: true },
       ];
-      const out: Row[] = rows.map((r) => ({
-        date: r.voucher_date, voucher: r.voucher_no, depositor: r.full_name,
-        reference: r.reference_no, narration: r.narration, amount: Number(r.total_inr).toFixed(2),
-      }));
-      return { columns, rows: out, totals: sumRows(out, columns, "Total") };
+      const out: Row[] = rows.map((r) => {
+        const fx = Number(r.fx ?? 0), paid = Number(r.paid ?? 0), released = Number(r.released ?? 0);
+        return {
+          date: r.voucher_date, voucher: r.voucher_no, depositor: r.full_name, currency: r.currency,
+          settled: fx ? fx.toFixed(2) : null,
+          rate: fx ? (paid / fx).toFixed(6) : null,
+          amount: paid.toFixed(2), released: released.toFixed(2), gain: (released - paid).toFixed(2),
+          reference: r.reference_no, narration: r.narration,
+        };
+      });
+      return {
+        columns, rows: out, totals: sumRows(out, columns, "Total"),
+        note: "Paid is the rupees that left the cash or bank account. Book value is what the promise stood at in the books; "
+            + "the difference is the gain (+) or loss (−) on the rate, the same figure as “On the rate” in What each depositor has earned us.",
+      };
     },
   },
 
