@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Card, Icon, Kpi, LinkButton, Note, PageHeader } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
-import { balanceLabel } from "@/lib/ledger";
+import { balanceLabel, partyAccountLabel, partyBalanceWords } from "@/lib/ledger";
 import { formatINR, formatQty , formatRate } from "@/lib/money";
 import { getPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
@@ -32,7 +32,7 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
 
   const [balances, ledger] = await Promise.all([
     perms.has("report.view") ? partyBalances(s) : Promise.resolve([]),
-    perms.has("report.view") ? partyLedger(s, Number(id)) : Promise.resolve({ opening: "0", entries: [] }),
+    perms.has("report.view") ? partyLedger(s, Number(id)) : Promise.resolve({ opening: "0", openingByAccount: {} as Record<string, string>, entries: [] }),
   ]);
   // what the desk has made out of this depositor, and what they are still owed, in currency
   const [earned, owedFx, cycle] = party.is_depositor && perms.has("report.view")
@@ -62,15 +62,19 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
   const receivable = mine.filter((b) => b.account_group === "RECEIVABLE").reduce((a, b) => a + Number(b.balance_inr), 0);
   const payable = mine.filter((b) => b.account_group === "PAYABLE").reduce((a, b) => a - Number(b.balance_inr), 0);
   const currencyDue = mine.filter((b) => b.account_group === "CURRENCY_PAYABLE");
-  // running balance computed up front (no mutation during render)
-  const withBalance = ledger.entries.reduce<{ rows: (typeof ledger.entries[number] & { running: number })[]; acc: number }>(
+  // A running balance per account, never across them: rupees they owe us and currency we owe
+  // them are two separate debts, and adding them together gave a figure that meant nothing.
+  const withBalance = ledger.entries.reduce<{ rows: (typeof ledger.entries[number] & { running: number })[]; acc: Record<string, number> }>(
     (s2, e) => {
-      const acc = s2.acc + Number(e.debit_inr) - Number(e.credit_inr);
+      const acc = (s2.acc[e.account_code] ?? Number(ledger.openingByAccount[e.account_code] ?? 0)) + Number(e.debit_inr) - Number(e.credit_inr);
       s2.rows.push({ ...e, running: acc });
-      return { rows: s2.rows, acc };
+      return { rows: s2.rows, acc: { ...s2.acc, [e.account_code]: acc } };
     },
-    { rows: [], acc: 0 },
+    { rows: [], acc: {} },
   ).rows;
+  const ACCOUNT_TONE: Record<string, "sky" | "amber" | "violet"> = { RECEIVABLE: "sky", CURRENCY_PAYABLE: "amber", PAYABLE: "violet" };
+  const inr = (n: number) => formatINR(n);
+  const currencyOwedInr = currencyDue.reduce((a, c) => a - Number(c.balance_inr), 0);
 
   return (
     <>
@@ -80,8 +84,11 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
         subtitle={<>{party.party_code} · {party.is_depositor && <Badge tone="violet">Depositor</Badge>} {party.is_client && <Badge tone="sky">Client</Badge>} {party.phone ? `· ${party.phone}` : ""}</>}
         actions={
           <span className="flex flex-wrap gap-2">
+            {party.is_client && perms.has("report.view") && (
+              <LinkButton href={`/reports/clientstatement?party=${party.id}`} icon="fa-file-invoice" variant="ghost">Client statement</LinkButton>
+            )}
             {party.is_depositor && perms.has("report.view") && (
-              <LinkButton href={`/reports/depositorstatement?party=${party.id}`} icon="fa-file-invoice-dollar" variant="ghost">Statement</LinkButton>
+              <LinkButton href={`/reports/depositorstatement?party=${party.id}`} icon="fa-file-invoice-dollar" variant="ghost">Depositor statement</LinkButton>
             )}
             {party.is_depositor && perms.has("voucher.create") && Number(payable) > 0 && (
               <LinkButton href={`/settlements/new?depositor=${party.id}`} icon="fa-up-long" variant="ghost">Settle</LinkButton>
@@ -168,33 +175,50 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
         <div className="overflow-x-auto">
           <table className="w-full text-sm whitespace-nowrap">
             <thead className="bg-sky-50/70">
-              <tr>{["Date", "Voucher", "Particulars", "Currency", "Amount", "Rate", "Debit (₹)", "Credit (₹)", "Balance (₹)"].map((h, i) => (
-                <th key={h} className={`px-4 py-2.5 text-xs font-semibold uppercase text-slate-500 ${i >= 4 ? "text-right" : "text-left"}`}>{h}</th>
+              <tr>{["Date", "Voucher", "Account", "Particulars", "Currency", "Amount", "Rate", "Debit (₹)", "Credit (₹)", "Account balance"].map((h, i) => (
+                <th key={h} className={`px-3 py-2.5 text-xs font-semibold uppercase text-slate-500 ${i >= 5 ? "text-right" : "text-left"}`}>{h}</th>
               ))}</tr>
             </thead>
             <tbody>
-              {ledger.entries.length === 0 && <tr><td colSpan={9} className="px-4 py-10 text-center text-slate-500">No entries yet.</td></tr>}
+              {ledger.entries.length === 0 && <tr><td colSpan={10} className="px-4 py-10 text-center text-slate-500">No entries yet.</td></tr>}
               {withBalance.map((e, i) => {
                 return (
                   <tr key={`${e.voucher_id}-${i}`} className="border-t border-sky-50 hover:bg-sky-50/50">
-                    <td className="px-4 py-2.5 text-slate-600">{fmtDate(e.voucher_date)}</td>
-                    <td className="px-4 py-2.5"><Link href={`/vouchers/${e.voucher_id}`} className="text-sky-700 font-medium">{e.voucher_no.split("/").pop()}</Link></td>
-                    <td className="px-4 py-2.5">{e.narration ?? e.voucher_type}</td>
-                    <td className="px-4 py-2.5">{e.currency_code.trim()}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{formatQty(e.fx_amount, 2)}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums text-slate-500">{Number(e.manual_rate) === 1 ? "—" : formatRate(e.manual_rate)}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{Number(e.debit_inr) ? formatINR(e.debit_inr) : ""}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{Number(e.credit_inr) ? formatINR(e.credit_inr) : ""}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums font-medium">{formatINR(Math.abs(e.running))} {e.running >= 0 ? "Dr" : "Cr"}</td>
+                    <td className="px-3 py-2.5 text-slate-600">{fmtDate(e.voucher_date)}</td>
+                    <td className="px-3 py-2.5"><Link href={`/vouchers/${e.voucher_id}`} className="text-sky-700 font-medium">{e.voucher_no.split("/").slice(-2).join("/")}</Link></td>
+                    <td className="px-3 py-2.5"><Badge tone={ACCOUNT_TONE[e.account_group] ?? "slate"}>{partyAccountLabel(e.account_group)}</Badge></td>
+                    <td className="px-3 py-2.5 whitespace-normal min-w-[12rem]">{e.is_opening && <span className="mr-1.5"><Badge tone="amber">Opening</Badge></span>}{e.narration ?? e.voucher_type}</td>
+                    <td className="px-3 py-2.5">{e.currency_code.trim()}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{formatQty(e.fx_amount, 2)}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums text-slate-500">{Number(e.manual_rate) === 1 ? "—" : formatRate(e.manual_rate)}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{Number(e.debit_inr) ? formatINR(e.debit_inr) : ""}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{Number(e.credit_inr) ? formatINR(e.credit_inr) : ""}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums font-medium">{partyBalanceWords(e.account_group, e.running, inr)}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
+        {ledger.entries.length > 0 && (
+          <div className="grid gap-3 border-t border-sky-50 p-4 sm:grid-cols-3">
+            {party.is_client && (
+              <div className="rounded-lg bg-sky-50 px-3 py-2 text-sm"><div className="font-semibold text-sky-900">Owes us (rupees)</div>
+                <div className="tabular-nums">{receivable > 0 ? formatINR(receivable) : receivable < 0 ? `paid ahead ${formatINR(-receivable)}` : "—"}</div></div>
+            )}
+            {party.is_client && (
+              <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm"><div className="font-semibold text-amber-900">Currency we owe them</div>
+                <div className="tabular-nums">{currencyDue.length ? `${currencyDue.map((c) => `${c.currency_code.trim()} ${formatQty(-Number(c.balance_fx), 2)}`).join(" · ")} · ${formatINR(currencyOwedInr)}` : "—"}</div></div>
+            )}
+            {party.is_depositor && (
+              <div className="rounded-lg bg-violet-50 px-3 py-2 text-sm"><div className="font-semibold text-violet-900">We owe them as a depositor</div>
+                <div className="tabular-nums">{owedFx.length ? `${owedFx.map((c) => `${c.currency_code.trim()} ${formatQty(c.fx_due, 2)}`).join(" · ")} · ${formatINR(payable)}` : "—"}</div></div>
+            )}
+          </div>
+        )}
       </Card>
       {party.notes && <Note icon="fa-note-sticky">{party.notes}</Note>}
-      <p className="text-xs text-slate-500"><Icon name="fa-circle-info" className="mr-1" />Currency owed and rupees owed are two separate balances — neither cancels the other.</p>
+      <p className="text-xs text-slate-500"><Icon name="fa-circle-info" className="mr-1" />Each line shows the balance of its own account. Rupees they owe us and currency we owe them are separate balances — neither cancels the other.</p>
     </>
   );
 }

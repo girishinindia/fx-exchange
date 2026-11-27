@@ -185,16 +185,32 @@ export async function accountLedger(s: Session, accountId: number, from?: string
 }
 
 /** Party ledger: the party's own account lines (receivable / payable / currency payable). */
-export async function partyLedger(s: Session, partyId: number, from?: string, to?: string): Promise<{ opening: string; entries: (LedgerEntry & { account_code: string })[] }> {
+/** One line of a party's ledger: which of the party's accounts it hit, and whether it is their opening balance. */
+export type PartyLedgerEntry = LedgerEntry & { account_code: string; account_group: string; is_opening: boolean };
+
+/**
+ * A party's ledger. A party can sit on up to three accounts — rupees they owe us (CLIENT-REC),
+ * currency we owe them as a client (CLIENT-CUR-PAY), and what we owe them as a depositor
+ * (DEP-PAY) — and those are separate balances that must never be netted. So besides the lines,
+ * this returns each account's figure brought forward (`openingByAccount`); a running balance
+ * is kept per account, never across them. `opening` (all accounts together) stays for old callers.
+ */
+export async function partyLedger(s: Session, partyId: number, from?: string, to?: string): Promise<{ opening: string; openingByAccount: Record<string, string>; entries: PartyLedgerEntry[] }> {
   await assertPermission("report.view", s);
   return withTenant(await tenantOf(s), async (tx) => {
     const [op] = await tx<{ opening: string }[]>`
       select coalesce(sum(case when l.dc = 'D' then l.inr_amount else -l.inr_amount end), 0)::text as opening
         from ex.voucher_line l join ex.voucher v on v.id = l.voucher_id
        where l.party_id = ${partyId} and ${from ?? null}::date is not null and v.voucher_date < ${from ?? null}`;
-    const entries = await tx<(LedgerEntry & { account_code: string })[]>`
+    const byAccount = await tx<{ code: string; b: string }[]>`
+      select a.code, sum(case when l.dc = 'D' then l.inr_amount else -l.inr_amount end)::text as b
+        from ex.voucher_line l join ex.voucher v on v.id = l.voucher_id join ex.account a on a.id = l.account_id
+       where l.party_id = ${partyId} and ${from ?? null}::date is not null and v.voucher_date < ${from ?? null}
+       group by a.code`;
+    const entries = await tx<PartyLedgerEntry[]>`
       select v.id as voucher_id, v.voucher_no, to_char(v.voucher_date, 'YYYY-MM-DD') as voucher_date, v.voucher_type,
              coalesce(l.remarks, v.narration) as narration, p.full_name as party_name, a.code as account_code,
+             a.account_group, coalesce(v.client_ref like 'party-opening:%', false) as is_opening,
              l.currency_code, l.fx_amount::text, l.manual_rate::text,
              (case when l.dc = 'D' then l.inr_amount else 0 end)::text as debit_inr,
              (case when l.dc = 'C' then l.inr_amount else 0 end)::text as credit_inr
@@ -206,7 +222,7 @@ export async function partyLedger(s: Session, partyId: number, from?: string, to
          and (${from ?? null}::date is null or v.voucher_date >= ${from ?? null})
          and (${to ?? null}::date is null or v.voucher_date <= ${to ?? null})
        order by v.voucher_date, v.id, l.line_no`;
-    return { opening: op?.opening ?? "0", entries };
+    return { opening: op?.opening ?? "0", openingByAccount: Object.fromEntries(byAccount.map((r) => [r.code, r.b])), entries };
   });
 }
 

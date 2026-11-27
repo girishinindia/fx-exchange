@@ -77,3 +77,23 @@ export function balanceLabel(balanceInr: number, kind: "CLIENT" | "DEPOSITOR"): 
   if (kind === "CLIENT") return balanceInr > 0 ? "Owes us" : "Credit with us";
   return balanceInr < 0 ? "We owe" : "Advance paid";
 }
+
+// ------------------------------------------------------------------ a party's three accounts
+// A party can be on up to three accounts — rupees they owe us, currency we owe them as a client,
+// and what we owe them as a depositor. They are separate balances and are never added together.
+
+/** Which of a party's accounts a ledger line is on, in the desk's words. */
+export function partyAccountLabel(group: string): string {
+  if (group === "RECEIVABLE") return "Rupees owed";
+  if (group === "CURRENCY_PAYABLE") return "Currency owed";
+  if (group === "PAYABLE") return "Owed as depositor";
+  return group;
+}
+
+/** One party account's balance (debit positive), in words: "owes ₹…", "we owe ₹…", "settled". */
+export function partyBalanceWords(group: string, balanceInr: number, fmt: (n: number) => string): string {
+  if (Math.abs(balanceInr) < 0.005) return "settled";
+  if (group === "RECEIVABLE") return balanceInr > 0 ? `owes ${fmt(balanceInr)}` : `paid ahead ${fmt(-balanceInr)}`;
+  if (group === "PAYABLE") return balanceInr < 0 ? `we owe ${fmt(-balanceInr)}` : `advance paid ${fmt(balanceInr)}`;
+  return balanceInr < 0 ? `we owe ${fmt(-balanceInr)}` : `owes ${fmt(balanceInr)}`;
+}
