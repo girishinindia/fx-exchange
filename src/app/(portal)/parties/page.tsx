@@ -54,7 +54,7 @@ export default async function PartiesPage({ searchParams }: PageProps<"/parties"
       <Card padded={false}>
         <table className="w-full text-sm">
           <thead className="bg-sky-50/70">
-            <tr>{["Code", "Name", "Role", "Mobile", "Owes us", "We owe"].map((h, i) => (
+            <tr>{["Code", "Name", "Role", "Mobile", "Dr · owes us", "Cr · we owe"].map((h, i) => (
               <th key={h} className={`px-4 py-2.5 text-xs font-semibold uppercase text-slate-500 ${i >= 4 ? "text-right" : "text-left"}`}>{h}</th>
             ))}</tr>
           </thead>

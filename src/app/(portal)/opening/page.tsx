@@ -8,6 +8,8 @@ import { formatINR } from "@/lib/money";
 import { requirePermission } from "@/lib/permissions";
 import { tenantOf } from "@/lib/session";
 import { VoucherForm, type AccountOpt, type PartyOpt } from "../vouchers/VoucherForm";
+import { OpeningBalanceSheetCard } from "@/components/OpeningBalanceSheetCard";
+import { openingBalanceSheet } from "@/server/services/opening-sheet";
 import { SimpleOpeningForm } from "./SimpleOpeningForm";
 
 export const metadata: Metadata = { title: "Opening balance" };
@@ -33,6 +35,9 @@ export default async function OpeningPage({ searchParams }: PageProps<"/opening"
     return { accounts, parties, existing, currencies };
   });
 
+  // what has been posted as an opening so far — the company's own voucher and every party's
+  const sheet = await openingBalanceSheet(s);
+
   if (existing) {
     return (
       <>
@@ -45,6 +50,7 @@ export default async function OpeningPage({ searchParams }: PageProps<"/opening"
           What each client or depositor owed, or was owed, on the first day is entered per party, under{" "}
           <Link href="/parties/opening" className="underline font-medium">Party opening balances</Link>.
         </Note>
+        {sheet && <OpeningBalanceSheetCard sheet={sheet} />}
       </>
     );
   }
@@ -59,8 +65,10 @@ export default async function OpeningPage({ searchParams }: PageProps<"/opening"
         />
         <Card>
           <SimpleOpeningForm currencies={currencies} baseCurrency={company.baseCurrency}
-            primaryCurrency={company.primaryCurrency} today={company.booksStartDate ?? todayISO()} />
+            primaryCurrency={company.primaryCurrency} today={company.booksStartDate ?? todayISO()}
+            parties={sheet && sheet.vouchers > 0 ? { dr: sheet.totalDr, cr: sheet.totalCr } : null} />
         </Card>
+        {sheet && sheet.vouchers > 0 && <OpeningBalanceSheetCard sheet={sheet} />}
         <p className="text-xs text-slate-500">
           <Icon name="fa-circle-info" className="mr-1" />
           Clients or depositors who owed, or were owed, something on the first day? Enter them one by one under{" "}

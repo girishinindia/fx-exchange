@@ -20,6 +20,19 @@
  *   3. A currency rate is typed every time. Nothing is remembered or filled in.
  *   4. Permissions are fn_post_voucher's own (voucher.create); the caller adds party.manage.
  *   5. No drawer moves. Only the party's accounts and Opening Balance Equity are touched.
+ *
+ * The opening is a list of lines, one per currency, each Dr (they owe us) or Cr (we owe them) —
+ * the way an accountant writes it. Where each line goes:
+ *
+ *     INR Dr  → Client Receivable, debit      — collected by a receipt
+ *     INR Cr  → Client Receivable, credit     — paid ahead; used by their next deal
+ *     USD Cr  → Depositor Payable in USD      — we owe them dollars; paid by a settlement
+ *     USD Cr, "to hand over" → Client Currency Payable — a deal not yet delivered; a payout
+ *     USD Dr  → Depositor Payable in USD, debit — they owe us dollars; their next USD deposit
+ *               credits the same account and clears it
+ *
+ * The older shape (owesUsInr, paidAheadInr, handOver, depositorOwed) is still accepted, so a
+ * phone that has not been updated keeps working; it is turned into lines first.
  */
 // type-only: erased at runtime, so the tests and the scenario can load this file on its own
 import type { Tx } from "@/lib/db";
@@ -35,6 +48,21 @@ export class OpeningRefused extends Error {}
 
 export type CurrencyLine = { currency: string; units: string; rate: string };
 
+export type OpeningSide = "DR" | "CR";
+/** One line of a party's opening as typed: a currency, which side, how much, and its rate. */
+export type OpeningLineInput = {
+  currency: string;
+  side: OpeningSide;
+  amount: string;
+  /** typed for every currency except the book currency */
+  rate?: string | null;
+  /** Cr in a foreign currency only: currency from an earlier deal, still to be handed over */
+  handOver?: boolean;
+};
+/** Where a line went: rupees with the client, the party's currency account, or a deal to deliver. */
+export type OpeningLineKind = "rupees" | "currency" | "handover";
+export type OpeningLine = { currency: string; side: OpeningSide; units: string; rate: string; inr: string; kind: OpeningLineKind };
+
 export type PartyOpeningInput = {
   partyId: number;
   /** a client owes us rupees */
@@ -45,6 +73,8 @@ export type PartyOpeningInput = {
   handOver?: CurrencyLine | null;
   /** currency we owe a depositor — they brought it, we have not paid them yet */
   depositorOwed?: CurrencyLine | null;
+  /** the opening as lines — Dr or Cr, any currency; used together with anything above */
+  lines?: OpeningLineInput[] | null;
   note?: string | null;
   /** one per attempt: a double-click posts once */
   nonce: string;
@@ -60,6 +90,10 @@ export type PartyOpening = {
   paidAheadInr: string | null;
   handOver: OpeningCurrency[];
   depositorOwed: OpeningCurrency[];
+  /** currency the party owed US on the first day */
+  depositorOwesUs: OpeningCurrency[];
+  /** every line, in the order posted, the way the form shows it */
+  lines: OpeningLine[];
 };
 
 export type AsOn = { date: string; source: "books-start" | "company-opening" | "first-entry" | "today" };
@@ -143,10 +177,18 @@ type LineRow = { voucher_id: string; code: string; dc: "D" | "C"; currency: stri
 
 function readOpening(v: { id: string; voucher_no: string; d: string }, lines: LineRow[]): PartyOpening {
   const own = lines.filter((l) => String(l.voucher_id) === String(v.id));
-  const cur = (code: string) =>
+  const cur = (code: string, dc: "D" | "C" = "C") =>
     own
-      .filter((l) => l.code === code && l.dc === "C")
+      .filter((l) => l.code === code && l.dc === dc)
       .map((l) => ({ currency: l.currency, units: trimDp(l.fx), rate: trimDp(l.rate), inr: Number(l.inr).toFixed(2) }));
+  const kindOf: Record<string, OpeningLineKind> = { "CLIENT-REC": "rupees", "DEP-PAY": "currency", "CLIENT-CUR-PAY": "handover" };
+  const out: OpeningLine[] = own
+    .filter((l) => kindOf[l.code])
+    .map((l) => ({
+      currency: l.currency, side: l.dc === "D" ? "DR" : "CR", kind: kindOf[l.code],
+      units: l.code === "CLIENT-REC" ? Number(l.inr).toFixed(2) : trimDp(l.fx),
+      rate: trimDp(l.rate), inr: Number(l.inr).toFixed(2),
+    }));
   const rec = (dc: "D" | "C") => {
     const p = own.filter((l) => l.code === "CLIENT-REC" && l.dc === dc).reduce((a, l) => a + paise(l.inr), 0);
     return p ? rupees(p) : null;
@@ -154,7 +196,8 @@ function readOpening(v: { id: string; voucher_no: string; d: string }, lines: Li
   return {
     voucherId: String(v.id), voucherNo: v.voucher_no, date: v.d,
     owesUsInr: rec("D"), paidAheadInr: rec("C"),
-    handOver: cur("CLIENT-CUR-PAY"), depositorOwed: cur("DEP-PAY"),
+    handOver: cur("CLIENT-CUR-PAY"), depositorOwed: cur("DEP-PAY"), depositorOwesUs: cur("DEP-PAY", "D"),
+    lines: out,
   };
 }
 
@@ -253,37 +296,32 @@ export async function postPartyOpening(tx: Tx, input: PartyOpeningInput): Promis
       `To change it, reverse that voucher and post the right figures again.`);
   }
 
-  // what was typed
-  const owes = amount(input.owesUsInr, "Owes us", 2);
-  const ahead = amount(input.paidAheadInr, "Paid ahead", 2);
-  if (owes && ahead) throw new OpeningRefused("A client either owed us or had paid ahead on the first day — not both. Enter only the difference.");
-
+  // what was typed, as lines — the older named fields become lines too
   const [co] = await tx<{ base: string }[]>`select trim(base_currency_code) as base from ex.company`;
   const base = co.base;
   const active = new Set(
     (await tx<{ c: string }[]>`select trim(currency_code) as c from ex.company_currency where is_active`).map((r) => r.c));
+  const typed = [...(input.lines ?? []), ...linesFromNamed(input, base)];
+  const lines0 = typed.map((l) => checkLine(l, base, active)).filter((l): l is CheckedLine => l !== null);
 
-  const currencyLine = (c: CurrencyLine | null | undefined, label: string): CurrencyLine | null => {
-    if (!c) return null;
-    const cur = (c.currency ?? "").toString().trim().toUpperCase();
-    const units = amount(c.units, `${label} — units`, 4);
-    const rateTyped = (c.rate ?? "").toString().trim();
-    if (!units && !rateTyped) return null; // the whole group was left empty
-    if (!units) throw new OpeningRefused(`${label}: enter how many units`);
-    if (!cur) throw new OpeningRefused(`${label}: choose the currency`);
-    if (cur === base) throw new OpeningRefused(`${label}: rupees go in the rupee boxes, not here`);
-    if (!active.has(cur)) throw new OpeningRefused(`${label}: the company does not deal in ${cur}`);
-    // rule 3 — the rate is typed, every time; an empty box is never filled in for them
-    const rate = amount(rateTyped, `${label} — rate`, 6);
-    if (!rate) throw new OpeningRefused(`${label}: type the rate it is carried at`);
-    return { currency: cur, units, rate };
-  };
-  const handOver = currencyLine(input.handOver, "Currency to hand over");
-  const depOwed = currencyLine(input.depositorOwed, "Depositor's currency");
-
-  if (!owes && !ahead && !handOver && !depOwed) throw new OpeningRefused("Type at least one amount");
-  if ((owes || ahead || handOver) && !party.is_client) throw new OpeningRefused(`${party.full_name} is not a client`);
-  if (depOwed && !party.is_depositor) throw new OpeningRefused(`${party.full_name} is not a depositor`);
+  if (!lines0.length) throw new OpeningRefused("Type at least one amount");
+  // one line per currency and side and kind; and a currency is owed one way, not both
+  const seen = new Set<string>();
+  for (const l of lines0) {
+    const key = `${l.currency}:${l.side}:${l.kind}`;
+    if (seen.has(key)) throw new OpeningRefused(`${l.currency} ${l.side === "DR" ? "Dr" : "Cr"} is entered twice — put it on one line`);
+    seen.add(key);
+  }
+  for (const l of lines0) {
+    if (l.side === "DR" && lines0.some((o) => o.currency === l.currency && o.side === "CR" && o.kind === l.kind)) {
+      throw new OpeningRefused(
+        l.kind === "rupees"
+          ? "A client either owed us rupees or had paid ahead on the first day — not both. Enter only the difference."
+          : `${l.currency}: they cannot owe us and be owed by us at once — enter only the difference, Dr or Cr.`);
+    }
+  }
+  if (lines0.some((l) => l.kind !== "currency") && !party.is_client) throw new OpeningRefused(`${party.full_name} is not a client`);
+  if (lines0.some((l) => l.kind === "currency") && !party.is_depositor) throw new OpeningRefused(`${party.full_name} is not a depositor`);
 
   // rule 2 — the opening must be the oldest thing on the party's account
   const asOn = await asOnDate(tx);
@@ -299,23 +337,20 @@ export async function postPartyOpening(tx: Tx, input: PartyOpeningInput): Promis
   const pid = partyId;
   const lines: Line[] = [];
   let dr = 0, cr = 0;
-  if (owes) {
-    lines.push({ account_code: "CLIENT-REC", party_id: pid, currency: base, fx_amount: owes, rate: "1", inr_amount: rupees(paise(owes)), dc: "D", remarks: "owed to us on the first day" });
-    dr += paise(owes);
-  }
-  if (ahead) {
-    lines.push({ account_code: "CLIENT-REC", party_id: pid, currency: base, fx_amount: ahead, rate: "1", inr_amount: rupees(paise(ahead)), dc: "C", remarks: "paid ahead before the first day" });
-    cr += paise(ahead);
-  }
-  if (handOver) {
-    const p = valueOf(handOver.units, handOver.rate);
-    lines.push({ account_code: "CLIENT-CUR-PAY", party_id: pid, currency: handOver.currency, fx_amount: handOver.units, rate: handOver.rate, inr_amount: rupees(p), dc: "C", remarks: "currency still to hand over" });
-    cr += p;
-  }
-  if (depOwed) {
-    const p = valueOf(depOwed.units, depOwed.rate);
-    lines.push({ account_code: "DEP-PAY", party_id: pid, currency: depOwed.currency, fx_amount: depOwed.units, rate: depOwed.rate, inr_amount: rupees(p), dc: "C", remarks: "owed to the depositor on the first day" });
-    cr += p;
+  const ACCOUNT: Record<OpeningLineKind, string> = { rupees: "CLIENT-REC", currency: "DEP-PAY", handover: "CLIENT-CUR-PAY" };
+  const REMARK: Record<string, string> = {
+    "rupees:DR": "owed to us on the first day", "rupees:CR": "paid ahead before the first day",
+    "currency:DR": "owed to us in currency on the first day", "currency:CR": "owed to the depositor on the first day",
+    "handover:CR": "currency still to hand over",
+  };
+  for (const l of lines0) {
+    const p = l.kind === "rupees" ? paise(l.amount) : valueOf(l.amount, l.rate);
+    lines.push({
+      account_code: ACCOUNT[l.kind], party_id: pid, currency: l.currency, fx_amount: l.amount,
+      rate: l.kind === "rupees" ? "1" : l.rate, inr_amount: rupees(p), dc: l.side === "DR" ? "D" : "C",
+      remarks: REMARK[`${l.kind}:${l.side}`],
+    });
+    if (l.side === "DR") dr += p; else cr += p;
   }
   const net = dr - cr;
   if (net !== 0) {
@@ -335,6 +370,46 @@ export async function postPartyOpening(tx: Tx, input: PartyOpeningInput): Promis
       lines,
     } as never)}) as v`;
   return { id: String(r.v.id), voucherNo: r.v.voucher_no, date: asOn.date, duplicate: !!r.v.duplicate };
+}
+
+type CheckedLine = { currency: string; side: OpeningSide; amount: string; rate: string; kind: OpeningLineKind };
+
+/** The older named fields, as lines. Empty ones give nothing. */
+function linesFromNamed(input: PartyOpeningInput, base: string): OpeningLineInput[] {
+  const out: OpeningLineInput[] = [];
+  if (!blank(input.owesUsInr)) out.push({ currency: base, side: "DR", amount: String(input.owesUsInr) });
+  if (!blank(input.paidAheadInr)) out.push({ currency: base, side: "CR", amount: String(input.paidAheadInr) });
+  const named = (c: CurrencyLine | null | undefined, handOver: boolean, label: string) => {
+    if (blankLine(c)) return;
+    if (blank(c!.units)) throw new OpeningRefused(`${label}: enter how many units`);
+    if ((c!.currency ?? "").toString().trim().toUpperCase() === base) throw new OpeningRefused(`${label}: rupees go in the rupee boxes, not here`);
+    out.push({ currency: c!.currency, side: "CR", amount: String(c!.units), rate: c!.rate, handOver });
+  };
+  named(input.handOver, true, "Currency to hand over");
+  named(input.depositorOwed, false, "Depositor's currency");
+  return out;
+}
+
+/** One typed line checked — rule 3: a foreign currency's rate is typed, never filled in. Null when left empty. */
+function checkLine(l: OpeningLineInput, base: string, active: Set<string>): CheckedLine | null {
+  const cur = (l.currency ?? "").toString().trim().toUpperCase();
+  const side = String(l.side ?? "").toUpperCase();
+  if (blank(l.amount) && blank(l.rate)) return null; // a row added and left empty
+  if (!cur) throw new OpeningRefused("Choose the currency on every line");
+  if (side !== "DR" && side !== "CR") throw new OpeningRefused(`${cur}: choose Dr or Cr`);
+  const label = `${cur} ${side === "DR" ? "Dr" : "Cr"}`;
+  if (cur === base) {
+    const amt = amount(l.amount, label, 2);
+    if (!amt) throw new OpeningRefused(`${label}: enter the amount`);
+    return { currency: cur, side: side as OpeningSide, amount: amt, rate: "1", kind: "rupees" };
+  }
+  if (!active.has(cur)) throw new OpeningRefused(`${label}: the company does not deal in ${cur}`);
+  const units = amount(l.amount, `${label} — units`, 4);
+  if (!units) throw new OpeningRefused(`${label}: enter how many units`);
+  const rate = amount(l.rate, `${label} — rate`, 6);
+  if (!rate) throw new OpeningRefused(`${label}: type the rate it is carried at`);
+  const kind: OpeningLineKind = side === "CR" && l.handOver ? "handover" : "currency";
+  return { currency: cur, side: side as OpeningSide, amount: units, rate, kind };
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -400,7 +475,8 @@ const blankLine = (c: CurrencyLine | null | undefined) => !c || (blank(c.units) 
 
 /** True when nothing was typed — the section was opened and left empty, which means "no opening". */
 export function openingIsEmpty(o: NewPartyOpening | null | undefined): boolean {
-  return !o || (blank(o.owesUsInr) && blank(o.paidAheadInr) && blankLine(o.handOver) && blankLine(o.depositorOwed));
+  return !o || (blank(o.owesUsInr) && blank(o.paidAheadInr) && blankLine(o.handOver) && blankLine(o.depositorOwed)
+    && (o.lines ?? []).every((l) => blank(l?.amount) && blank(l?.rate)));
 }
 
 /**

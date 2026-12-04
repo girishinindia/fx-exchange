@@ -30,7 +30,9 @@ export function Sidebar({ companyName, isAdmin }: { companyName: string; isAdmin
             </div>
             {g.items
               .map((i) => {
-                const active = pathname === i.href || pathname.startsWith(i.href + "/");
+                // the most specific item wins: on /reports/balancesheet only "Balance sheet" lights up
+                const match = (h: string) => pathname === h || pathname.startsWith(h + "/");
+                const active = match(i.href) && !g.items.some((o) => o.href !== i.href && o.href.length > i.href.length && match(o.href));
                 return (
                   <Link
                     key={i.href}

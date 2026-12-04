@@ -74,8 +74,8 @@ export type PostedVoucher = { id: string; voucherNo: string; totalInr?: string; 
 /** Debit and credit of a party balance, in the words the screen uses. */
 export function balanceLabel(balanceInr: number, kind: "CLIENT" | "DEPOSITOR"): string {
   if (balanceInr === 0) return "Settled";
-  if (kind === "CLIENT") return balanceInr > 0 ? "Owes us" : "Credit with us";
-  return balanceInr < 0 ? "We owe" : "Advance paid";
+  if (kind === "CLIENT") return balanceInr > 0 ? "Dr · owes us" : "Cr · credit with us";
+  return balanceInr < 0 ? "Cr · we owe" : "Dr · owes us";
 }
 
 // ------------------------------------------------------------------ a party's three accounts
@@ -90,10 +90,11 @@ export function partyAccountLabel(group: string): string {
   return group;
 }
 
-/** One party account's balance (debit positive), in words: "owes ₹…", "we owe ₹…", "settled". */
+/** One party account's balance (debit positive), the accountant's way: "₹… Dr · owes us", "₹… Cr · we owe", "settled". */
 export function partyBalanceWords(group: string, balanceInr: number, fmt: (n: number) => string): string {
   if (Math.abs(balanceInr) < 0.005) return "settled";
-  if (group === "RECEIVABLE") return balanceInr > 0 ? `owes ${fmt(balanceInr)}` : `paid ahead ${fmt(-balanceInr)}`;
-  if (group === "PAYABLE") return balanceInr < 0 ? `we owe ${fmt(-balanceInr)}` : `advance paid ${fmt(balanceInr)}`;
-  return balanceInr < 0 ? `we owe ${fmt(-balanceInr)}` : `owes ${fmt(balanceInr)}`;
+  if (group === "RECEIVABLE") return balanceInr > 0 ? `${fmt(balanceInr)} Dr · owes us` : `${fmt(-balanceInr)} Cr · paid ahead`;
+  // a depositor account in debit: an opening Dr in currency, cleared by their next deposit
+  if (group === "PAYABLE") return balanceInr < 0 ? `${fmt(-balanceInr)} Cr · we owe` : `${fmt(balanceInr)} Dr · owes us`;
+  return balanceInr < 0 ? `${fmt(-balanceInr)} Cr · we owe` : `${fmt(balanceInr)} Dr · owes us`;
 }

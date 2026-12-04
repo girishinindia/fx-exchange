@@ -13,6 +13,7 @@ import { tenantOf } from "@/lib/session";
 import { partyBalances, partyLedger } from "@/server/services/ledger";
 import { getParty } from "@/server/services/parties";
 import { partyOpening } from "@/server/services/party-opening";
+import { SideChip } from "../opening/OpeningGrid";
 
 type Earned = {
   funded_deals: number; currency_dealt: string; cost_of_that: string;
@@ -57,6 +58,9 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
   // what they owed, or were owed, on the day the books started — or the way to add it
   const op = party.party_code === "WALK-IN" ? null : await partyOpening(s, Number(id));
   const canOpen = perms.has("party.manage") && perms.has("voucher.create");
+  // a depositor's currency account is usually owed TO them; an opening Dr can put it the other way
+  const weOweFx = owedFx.filter((c) => Number(c.fx_due) > 0);
+  const theyOweFx = owedFx.filter((c) => Number(c.fx_due) < 0);
 
   const mine = balances.filter((b) => b.party_id === String(party.id));
   const receivable = mine.filter((b) => b.account_group === "RECEIVABLE").reduce((a, b) => a + Number(b.balance_inr), 0);
@@ -106,8 +110,14 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
         )}
         {party.is_depositor && (
           <Kpi label="We owe" icon="fa-hand-holding-dollar" tone="rose"
-            value={owedFx.length ? owedFx.map((c) => `${formatQty(c.fx_due, 2)} ${c.currency_code.trim()}`).join(" · ") : "—"}
-            sub={owedFx.length ? `carried at ${formatINR(payable, { decimals: 0 })}` : balanceLabel(-payable, "DEPOSITOR")} />
+            value={weOweFx.length ? weOweFx.map((c) => `${formatQty(c.fx_due, 2)} ${c.currency_code.trim()}`).join(" · ") : "—"}
+            sub={weOweFx.length ? `carried at ${formatINR(weOweFx.reduce((a, c) => a + Number(c.inr_value), 0), { decimals: 0 })}` : balanceLabel(Math.min(-payable, 0), "DEPOSITOR")} />
+        )}
+        {party.is_depositor && theyOweFx.length > 0 && (
+          // currency they owed us on the first day (an opening Dr) — their next deposit in it clears it
+          <Kpi label="Owes us (currency)" icon="fa-coins" tone="sky"
+            value={theyOweFx.map((c) => `${formatQty(-Number(c.fx_due), 2)} ${c.currency_code.trim()}`).join(" · ")}
+            sub={`carried at ${formatINR(-theyOweFx.reduce((a, c) => a + Number(c.inr_value), 0), { decimals: 0 })} · cleared by their next deposit`} />
         )}
       </div>
 
@@ -117,10 +127,13 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
           {op.opening ? (
             <>
               <span className="text-slate-500">as on {fmtDate(op.opening.date)}</span>
-              {op.opening.owesUsInr && <span>owed to us <b>{formatINR(op.opening.owesUsInr)}</b></span>}
-              {op.opening.paidAheadInr && <span>paid ahead <b>{formatINR(op.opening.paidAheadInr)}</b></span>}
-              {op.opening.handOver.map((c) => <span key={"h" + c.currency}>to hand over <b>{formatQty(c.units)} {c.currency}</b> @ {formatRate(Number(c.rate))}</span>)}
-              {op.opening.depositorOwed.map((c) => <span key={"d" + c.currency}>we owe <b>{formatQty(c.units)} {c.currency}</b> @ {formatRate(Number(c.rate))}</span>)}
+              {op.opening.lines.map((l, i) => (
+                <span key={i} className="inline-flex items-baseline gap-1.5">
+                  <SideChip side={l.side} />
+                  {l.kind === "rupees" ? <b>{formatINR(l.inr)}</b> : <><b>{formatQty(l.units)} {l.currency}</b> @ {formatRate(Number(l.rate))}</>}
+                  {l.kind === "handover" && <span className="text-[11px] text-slate-400">to hand over</span>}
+                </span>
+              ))}
               <Link href={`/vouchers/${op.opening.voucherId}`} className="ml-auto font-semibold text-sky-700 hover:underline">{op.opening.voucherNo.split("/").slice(-2).join("/")}</Link>
             </>
           ) : (
@@ -212,7 +225,7 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
             )}
             {party.is_depositor && (
               <div className="rounded-lg bg-violet-50 px-3 py-2 text-sm"><div className="font-semibold text-violet-900">We owe them as a depositor</div>
-                <div className="tabular-nums">{owedFx.length ? `${owedFx.map((c) => `${c.currency_code.trim()} ${formatQty(c.fx_due, 2)}`).join(" · ")} · ${formatINR(payable)}` : "—"}</div></div>
+                <div className="tabular-nums">{owedFx.length ? `${owedFx.map((c) => `${c.currency_code.trim()} ${formatQty(Math.abs(Number(c.fx_due)), 2)}${Number(c.fx_due) < 0 ? " owed to us" : ""}`).join(" · ")} · ${formatINR(payable)}` : "—"}</div></div>
             )}
           </div>
         )}

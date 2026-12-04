@@ -32,7 +32,11 @@ export const NAV: NavGroup[] = [
   },
   {
     title: "Reports",
-    items: [{ href: "/reports", icon: "fa-chart-pie", label: "Reports", phase: 7 }],
+    items: [
+      { href: "/reports", icon: "fa-chart-pie", label: "Reports", phase: 7 },
+      { href: "/reports/balancesheet", icon: "fa-scale-balanced", label: "Balance sheet", phase: 7 },
+      { href: "/reports/trialbalance", icon: "fa-list-check", label: "Trial balance", phase: 7 },
+    ],
   },
   {
     title: "Administration",

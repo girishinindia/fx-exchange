@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { OpeningLinesEditor } from "@/components/OpeningLinesEditor";
 import { Icon } from "@/components/ui";
 import type { AsOn } from "@/server/party-opening-core";
 
@@ -17,10 +18,6 @@ const SOURCE: Record<AsOn["source"], string> = {
 const newNonce = () =>
   (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}${Math.random()}`).replace(/[^A-Za-z0-9]/g, "").slice(0, 32);
 
-const box = "w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-200";
-const rateBox = "w-full rounded-lg border-2 border-amber-400 bg-amber-50 px-2.5 py-1.5 text-sm text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-200 placeholder:text-amber-700/60";
-const pick = "w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm";
-const label = "text-xs font-semibold text-slate-600";
 
 export type NewPartyOpeningInfo = { asOn: AsOn; baseCurrency: string; currencies: string[] };
 
@@ -43,29 +40,12 @@ export function NewPartyOpening({ info, open, onOpen }: { info: NewPartyOpeningI
         <span>
           <span className="block text-sm font-semibold text-sky-800">Add an opening balance</span>
           <span className="block text-xs text-slate-500">
-            Only if they owed us, had paid ahead, or were owed currency on {day(info.asOn.date)}. Most new parties start at nothing.
+            Only if something was owed either way on {day(info.asOn.date)} — Dr or Cr, in any currency. Most new parties start at nothing.
           </span>
         </span>
       </button>
     );
   }
-
-  const cur = (prefix: string, title: string) => (
-    <div>
-      <div className={label}>{title}</div>
-      {info.currencies.length === 0 ? (
-        <div className="mt-1 text-xs text-slate-400">No foreign currency is enabled for the company.</div>
-      ) : (
-        <div className="mt-1 grid grid-cols-[0.8fr_1.2fr_1.1fr] gap-2">
-          <select name={`${prefix}Cur`} defaultValue={info.currencies[0]} className={pick} aria-label="Currency">
-            {info.currencies.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-          <input name={`${prefix}Units`} inputMode="decimal" placeholder="units" className={box} aria-label="Units" />
-          <input name={`${prefix}Rate`} inputMode="decimal" placeholder="rate ₹" className={rateBox} aria-label="Rate in rupees" />
-        </div>
-      )}
-    </div>
-  );
 
   return (
     <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-4 space-y-4">
@@ -75,7 +55,8 @@ export function NewPartyOpening({ info, open, onOpen }: { info: NewPartyOpeningI
         <div>
           <div className="text-sm font-bold text-sky-900"><Icon name="fa-flag" className="mr-1.5 text-sky-600" />Opening balance</div>
           <div className="mt-0.5 text-xs text-slate-600">
-            Dated <b>{day(info.asOn.date)}</b> — {SOURCE[info.asOn.source]}. Fill in only what applies; every rate is typed by hand.
+            Dated <b>{day(info.asOn.date)}</b> — {SOURCE[info.asOn.source]}. One line per currency: <b>Dr</b> if they owe us,
+            <b> Cr</b> if we owe them. Every rate is typed by hand.
           </div>
         </div>
         <button type="button" onClick={() => onOpen(false)} className="shrink-0 text-xs font-semibold text-slate-500 hover:text-rose-600">
@@ -83,21 +64,7 @@ export function NewPartyOpening({ info, open, onOpen }: { info: NewPartyOpeningI
         </button>
       </div>
 
-      <div>
-        <div className={label}>Rupees · {info.baseCurrency}</div>
-        <div className="mt-1 grid grid-cols-[1fr_1.2fr] gap-2 md:max-w-sm">
-          <select name="rupeeSide" defaultValue="owes" className={pick} aria-label="Which way">
-            <option value="owes">Owes us</option>
-            <option value="ahead">Paid ahead</option>
-          </select>
-          <input name="rupees" inputMode="decimal" placeholder="₹" className={box} aria-label="Rupees" />
-        </div>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        {cur("hand", "Currency we still owe them, to hand over")}
-        {cur("dep", "Currency we owe them, as a depositor")}
-      </div>
+      <OpeningLinesEditor baseCurrency={info.baseCurrency} currencies={info.currencies} />
 
       <div className="text-[11px] text-slate-500">
         <Icon name="fa-circle-info" className="mr-1" />

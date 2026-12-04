@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { checkbox, fieldErrors, optId, optText, RuleError, runAction, type ActionState } from "@/lib/action";
+import { openingLinesFromForm } from "@/lib/opening-lines";
 import { assertPermission } from "@/lib/permissions";
 import { openingIsEmpty, type NewPartyOpening } from "@/server/party-opening-core";
 import { addPartyWithOpening, saveParty } from "@/server/services/parties";
@@ -30,15 +31,7 @@ const str = (fd: FormData, k: string) => {
 /** The opening part of the New party form, when it was opened; null when it was not or was left empty. */
 function openingOf(fd: FormData): NewPartyOpening | null {
   if (str(fd, "withOpening") !== "1") return null;
-  const side = str(fd, "rupeeSide"); // "owes" | "ahead"
-  const rupees = str(fd, "rupees");
-  const o: NewPartyOpening = {
-    owesUsInr: side === "ahead" ? null : rupees,
-    paidAheadInr: side === "ahead" ? rupees : null,
-    handOver: { currency: str(fd, "handCur"), units: str(fd, "handUnits"), rate: str(fd, "handRate") },
-    depositorOwed: { currency: str(fd, "depCur"), units: str(fd, "depUnits"), rate: str(fd, "depRate") },
-    nonce: str(fd, "nonce"),
-  };
+  const o: NewPartyOpening = { lines: openingLinesFromForm(fd), nonce: str(fd, "nonce") };
   return openingIsEmpty(o) ? null : o;
 }
 

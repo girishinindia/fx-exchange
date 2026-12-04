@@ -382,8 +382,8 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "code", label: "Code", type: "text" },
         { key: "name", label: "Party", type: "text" },
         { key: "kind", label: "Type", type: "text" },
-        { key: "receivable", label: "Owes us (₹)", type: "money", total: true },
-        { key: "payable", label: "We owe (₹)", type: "money", total: true },
+        { key: "receivable", label: "Dr · owes us (₹)", type: "money", total: true },
+        { key: "payable", label: "Cr · we owe (₹)", type: "money", total: true },
         { key: "currency_due", label: "Currency to deliver (₹)", type: "money", total: true },
       ];
       const out: Row[] = rows.map((r) => ({
@@ -417,7 +417,7 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "deals", label: "Deals", type: "int", total: true },
         { key: "billed", label: "Billed (₹)", type: "money", total: true },
         { key: "margin", label: "Margin earned (₹)", type: "money", total: true },
-        { key: "owes", label: "Owes us (₹)", type: "money", total: true },
+        { key: "owes", label: "Dr · owes us (₹)", type: "money", total: true },
         { key: "currency", label: "Currency we owe (₹)", type: "money", total: true },
         { key: "last", label: "Last deal", type: "date" },
       ];
@@ -449,7 +449,7 @@ export const REPORTS: Record<string, ReportDef> = {
         ...BUCKETS.map((b) => ({ key: b.key, label: b.label, type: "money" as const, total: true })),
         { key: "total", label: "Total (₹)", type: "money", total: true },
         { key: "oldest", label: "Oldest", type: "int" },
-        { key: "advance", label: "Paid ahead (₹)", type: "money", total: true },
+        { key: "advance", label: "Cr · paid ahead (₹)", type: "money", total: true },
       ];
 
       // each track ages on its own: a client can be behind on rupees and owed currency at once

@@ -19,7 +19,11 @@ export const GET = withApi(async (_req, s, ctx) => {
 
 /**
  * POST /api/v1/parties/{id}/opening
- * { owesUsInr?, paidAheadInr?, handOver?: {currency, units, rate}, depositorOwed?: {currency, units, rate}, note?, nonce }
+ * { lines: [{ currency, side: "DR"|"CR", amount, rate?, handOver? }], note?, nonce }
+ * One line per currency: DR they owe us, CR we owe them; every foreign line carries its typed
+ * rate. A foreign DR is currency the party owes us, cleared by their next deposit in it; a foreign
+ * CR with handOver is currency from a deal still to be handed over. The older named fields
+ * { owesUsInr?, paidAheadInr?, handOver?, depositorOwed? } are still accepted.
  * One journal against Opening Balance Equity, dated `asOn`. Refused (422) when the party
  * already has one, has entries before `asOn`, or a currency has no typed rate.
  */

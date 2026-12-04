@@ -19,7 +19,7 @@ export const GET = withApi(async (req, s) => {
 
 /**
  * POST /api/v1/parties — add a depositor / client.
- * Optional `opening: { owesUsInr?, paidAheadInr?, handOver?, depositorOwed?, nonce }` adds the
+ * Optional `opening: { lines: [{ currency, side, amount, rate?, handOver? }], nonce }` adds the
  * party and posts its opening balance in one transaction (needs voucher.create too): a refused
  * opening (422) adds no party. The same nonce sent again returns the party it already made (200).
  * An opening with nothing in it is ignored.

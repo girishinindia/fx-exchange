@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { RuleError, runAction, type ActionState } from "@/lib/action";
+import { openingLinesFromForm } from "@/lib/opening-lines";
 import { requireSession } from "@/lib/session";
 import { OpeningRefused, postOpening } from "@/server/services/party-opening";
 
@@ -18,15 +19,10 @@ export async function postPartyOpeningAction(_p: ActionState, fd: FormData): Pro
   return runAction(async () => {
     const s = await requireSession();
     const partyId = Number(str(fd, "partyId"));
-    const rupees = str(fd, "rupeeSide"); // "owes" | "ahead"
-    const rupeeAmount = str(fd, "rupees");
     try {
       const r = await postOpening(s, {
         partyId,
-        owesUsInr: rupees === "ahead" ? null : rupeeAmount,
-        paidAheadInr: rupees === "ahead" ? rupeeAmount : null,
-        handOver: { currency: str(fd, "handCur"), units: str(fd, "handUnits"), rate: str(fd, "handRate") },
-        depositorOwed: { currency: str(fd, "depCur"), units: str(fd, "depUnits"), rate: str(fd, "depRate") },
+        lines: openingLinesFromForm(fd),
         note: str(fd, "note") || null,
         nonce: str(fd, "nonce"),
       });

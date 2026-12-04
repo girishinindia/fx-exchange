@@ -5,6 +5,8 @@ import { fmtDate } from "@/lib/format";
 import { getPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { openingSheet } from "@/server/services/party-opening";
+import { OpeningBalanceSheetCard } from "@/components/OpeningBalanceSheetCard";
+import { openingBalanceSheet } from "@/server/services/opening-sheet";
 import { OpeningGrid } from "./OpeningGrid";
 
 export const metadata: Metadata = { title: "Opening balances" };
@@ -34,7 +36,7 @@ export default async function PartyOpeningPage({ searchParams }: PageProps<"/par
   const show = one("show") === "open" || one("show") === "posted" ? one("show") : "all";
   const focus = one("party") || null;
 
-  const sheet = await openingSheet(s, q);
+  const [sheet, balance] = await Promise.all([openingSheet(s, q), openingBalanceSheet(s)]);
   const posted = sheet.rows.filter((r) => r.opening).length;
   const rows = sheet.rows.filter((r) => (show === "open" ? !r.opening : show === "posted" ? !!r.opening : true));
   const sel = "mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm";
@@ -82,6 +84,8 @@ export default async function PartyOpeningPage({ searchParams }: PageProps<"/par
         canPost={canPost}
         focus={focus}
       />
+
+      {balance && balance.vouchers > 0 && <OpeningBalanceSheetCard sheet={balance} />}
 
       <p className="text-xs text-slate-500">
         <Icon name="fa-circle-info" className="mr-1" />

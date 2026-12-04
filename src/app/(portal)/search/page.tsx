@@ -47,7 +47,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
       {parties.length > 0 && (
         <Card title={`Parties (${parties.length > LIMIT ? `${LIMIT}+` : parties.length})`} icon="fa-users" padded={false}>
           <table className="w-full text-sm">
-            <thead className="bg-sky-50/70"><tr>{["Code", "Name", "Role", "Mobile", "Owes us", "We owe"].map((h, i) => <th key={h} className={`${th} ${i >= 4 ? "text-right" : "text-left"}`}>{h}</th>)}</tr></thead>
+            <thead className="bg-sky-50/70"><tr>{["Code", "Name", "Role", "Mobile", "Dr · owes us", "Cr · we owe"].map((h, i) => <th key={h} className={`${th} ${i >= 4 ? "text-right" : "text-left"}`}>{h}</th>)}</tr></thead>
             <tbody>
               {parties.slice(0, LIMIT).map((p) => (
                 <tr key={p.id} className="border-t border-sky-50 hover:bg-sky-50/50">

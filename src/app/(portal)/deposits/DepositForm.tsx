@@ -65,7 +65,10 @@ export function DepositForm({
             <span className="mt-1 block text-xs text-slate-500">
               {owed > 0
                 ? <>We already owe {chosen.full_name} <b>{formatQty(owed)} {owedCur}</b>.</>
-                : <>Nothing outstanding with {chosen.full_name} right now.</>}
+                : owed < 0
+                  // an opening Dr in currency: this deposit pays that back first
+                  ? <>{chosen.full_name} owes us <b>{formatQty(-owed)} {owedCur}</b> — this deposit clears that first.</>
+                  : <>Nothing outstanding with {chosen.full_name} right now.</>}
             </span>
           )}
         </label>
