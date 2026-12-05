@@ -38,7 +38,7 @@ export default async function ReceiptsPage({ searchParams }: PageProps<"/receipt
         title="Receipts"
         crumbs={["Daily work"]}
         subtitle="Rupees coming in from clients. This is the money that settles the depositors."
-        actions={perms.has("voucher.create") && <LinkButton href="/receipts/new" icon="fa-plus">Record a receipt</LinkButton>}
+        actions={perms.has("voucher.create") && <LinkButton href="/entry?mode=receive" icon="fa-plus">Record a receipt</LinkButton>}
       />
 
       {owing.length > 0 ? (
@@ -51,7 +51,7 @@ export default async function ReceiptsPage({ searchParams }: PageProps<"/receipt
                 <div className="flex items-center justify-between text-xs text-slate-500">
                   <span>billed {formatINR(p.billed_inr, { decimals: 0 })}, paid {formatINR(p.received_inr, { decimals: 0 })}</span>
                   {perms.has("voucher.create") && (
-                    <Link href={`/receipts/new?client=${p.party_id}`} className="font-medium text-sky-700 hover:underline">Collect</Link>
+                    <Link href={`/entry?mode=receive&party=${p.party_id}`} className="font-medium text-sky-700 hover:underline">Collect</Link>
                   )}
                 </div>
               </div>

@@ -7,7 +7,7 @@ import { SimpleHeader } from "@/components/layout/SimpleHeader";
 import { Topbar } from "@/components/layout/Topbar";
 import { getCompanyInfo } from "@/lib/company";
 import { requireSession } from "@/lib/session";
-import { getUiMode } from "@/lib/ui-mode";
+import { FULL_PORTAL, getUiMode } from "@/lib/ui-mode";
 
 /**
  * Every page inside (portal) requires a valid Redis session. Two frames share the same
@@ -26,7 +26,7 @@ export default async function PortalLayout({ children }: LayoutProps<"/">) {
     return (
       <div className="min-h-dvh bg-slate-50">
         <SimpleHeader companyName={company.name} userName={session.userName} isAdmin={session.userType === "ADMIN"}>
-          <ModeSwitch current="simple" onDark />
+          {FULL_PORTAL && <ModeSwitch current="simple" onDark />}
         </SimpleHeader>
         <main className="mx-auto max-w-7xl p-4 lg:p-6 space-y-6">{children}</main>
         <footer className="no-print px-6 py-4 text-xs text-slate-400 text-center">FX Desk · Simple portal · © Genius ITens</footer>

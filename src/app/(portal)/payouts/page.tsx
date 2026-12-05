@@ -36,7 +36,7 @@ export default async function PayoutsPage({ searchParams }: PageProps<"/payouts"
         title="Currency payouts"
         crumbs={["Daily work"]}
         subtitle="Handing clients the currency a deal promised them. All at once or in parts — the balance stays on their ledger either way."
-        actions={perms.has("voucher.create") && due.length > 0 && <LinkButton href="/payouts/new" icon="fa-plus">Hand currency over</LinkButton>}
+        actions={perms.has("voucher.create") && due.length > 0 && <LinkButton href="/entry?mode=handover" icon="fa-plus">Hand currency over</LinkButton>}
       />
 
       {due.length > 0 ? (
@@ -49,7 +49,7 @@ export default async function PayoutsPage({ searchParams }: PageProps<"/payouts"
                 <div className="flex items-center justify-between text-xs text-slate-500">
                   <span>booked at {formatINR(d.inr_value, { decimals: 0 })}</span>
                   {perms.has("voucher.create") && (
-                    <Link href={`/payouts/new?due=${d.party_id}:${d.currency_code}`} className="font-medium text-sky-700 hover:underline">Hand over</Link>
+                    <Link href={`/entry?mode=handover&due=${d.party_id}:${d.currency_code.trim()}`} className="font-medium text-sky-700 hover:underline">Hand over</Link>
                   )}
                 </div>
               </div>

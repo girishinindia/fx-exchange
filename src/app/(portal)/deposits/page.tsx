@@ -41,7 +41,7 @@ export default async function DepositsPage({ searchParams }: PageProps<"/deposit
         title="Deposits"
         crumbs={["Daily work"]}
         subtitle={`Currency brought in by depositors, each at the rate agreed for it. The desk deals in ${company.primaryCurrency}; the books are kept in ${company.baseCurrency}.`}
-        actions={perms.has("voucher.create") && <LinkButton href="/deposits/new" icon="fa-plus">Record a deposit</LinkButton>}
+        actions={perms.has("voucher.create") && <LinkButton href="/entry?mode=buy" icon="fa-plus">Record a deposit</LinkButton>}
       />
 
       <div className="grid sm:grid-cols-3 gap-4">

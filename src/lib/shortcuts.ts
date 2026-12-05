@@ -75,7 +75,8 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "go-ca",       group: "go", keys: ["G", "K"], label: "Pack for the CA",             href: "/reports/ca-pack", need: ["report.view"] },
   { id: "go-year",     group: "go", keys: ["G", "Y"], label: "Year end",                    href: "/admin/year-end",  need: ["fy.lock"] },
   { id: "go-audit",    group: "go", keys: ["G", "A"], label: "Audit log",                   href: "/admin/audit",     need: ["audit.view"] },
-  { id: "go-switch",   group: "go", keys: ["G", "F"], label: "Switch Full ⇄ Simple portal" },
+  // offered only inside the Full portal, which is switched off (lib/ui-mode.ts)
+  { id: "go-switch",   group: "go", keys: ["G", "F"], label: "Switch Full ⇄ Simple portal", mode: "full" },
 
   // ---- everywhere
   { id: "save",   group: "everywhere", keys: ["Ctrl", "Enter"], label: "Save the form you are in" },

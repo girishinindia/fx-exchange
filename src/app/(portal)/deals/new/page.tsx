@@ -57,7 +57,7 @@ export default async function NewDealPage() {
       />
       {deposits.length === 0 && (
         <Note tone="amber" icon="fa-triangle-exclamation">
-          Every deposit has been spent. <Link href="/deposits/new" className="underline font-medium">Record a deposit</Link> before booking this deal.
+          Every deposit has been spent. <Link href="/entry?mode=buy" className="underline font-medium">Record a deposit</Link> before booking this deal.
         </Note>
       )}
       <Card>

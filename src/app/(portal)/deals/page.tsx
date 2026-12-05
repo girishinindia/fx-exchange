@@ -41,7 +41,7 @@ export default async function DealsPage({ searchParams }: PageProps<"/deals">) {
         title="Deals"
         crumbs={["Daily work"]}
         subtitle={`${company.primaryCurrency} turned into the currency clients asked for. Each deal carries its own two rates and its own margin.`}
-        actions={perms.has("deal.manage") && <LinkButton href="/deals/new" icon="fa-plus">Book a deal</LinkButton>}
+        actions={perms.has("deal.manage") && <LinkButton href="/entry?mode=sell" icon="fa-plus">Book a deal</LinkButton>}
       />
 
       <div className="grid sm:grid-cols-3 gap-4">

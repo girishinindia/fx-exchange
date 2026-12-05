@@ -36,7 +36,7 @@ export default async function SettlementsPage({ searchParams }: PageProps<"/sett
         title="Settlements"
         crumbs={["Daily work"]}
         subtitle="Rupees paid back to depositors. Pay in full or in part — whatever is left stays on their ledger."
-        actions={perms.has("voucher.create") && <LinkButton href="/settlements/new" icon="fa-plus">Pay a depositor</LinkButton>}
+        actions={perms.has("voucher.create") && <LinkButton href="/entry?mode=pay" icon="fa-plus">Pay a depositor</LinkButton>}
       />
 
       {owed.length > 0 ? (
@@ -49,7 +49,7 @@ export default async function SettlementsPage({ searchParams }: PageProps<"/sett
                 <div className="flex items-center justify-between text-xs text-slate-500">
                   <span>{d.deposit_count} deposit{d.deposit_count === 1 ? "" : "s"}{d.last_deposit ? `, last ${fmtDate(d.last_deposit)}` : ""}</span>
                   {perms.has("voucher.create") && (
-                    <Link href={`/settlements/new?depositor=${d.party_id}`} className="font-medium text-sky-700 hover:underline">Settle</Link>
+                    <Link href={`/entry?mode=pay&party=${d.party_id}`} className="font-medium text-sky-700 hover:underline">Settle</Link>
                   )}
                 </div>
               </div>
