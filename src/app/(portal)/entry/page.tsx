@@ -25,7 +25,7 @@ export default async function EntryPage({ searchParams }: PageProps<"/entry">) {
   const company = await getCompanyInfo(s);
   const sp = await searchParams;
   const kinds: LineKind[] = ["buy", "sell", "receive", "handover", "pay", "expense", "transfer"];
-  const mode: LineKind = kinds.find((k) => k === sp.mode) ?? "sell";
+  const mode: LineKind = kinds.find((k) => k === sp.mode) ?? "buy";
   // ?party=<id> or ?due=<id>:<currency> — Home's to-do opens the line with the party chosen
   const pre = typeof sp.due === "string" && /^\d+:[A-Z]{3}$/.test(sp.due) ? sp.due
             : typeof sp.party === "string" && /^\d+$/.test(sp.party) ? sp.party : undefined;
