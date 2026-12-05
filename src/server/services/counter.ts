@@ -3,7 +3,7 @@ import { withTenant } from "@/lib/db";
 import { assertPermission } from "@/lib/permissions";
 import { tenantOf, type Session } from "@/lib/session";
 import type { DealInput } from "./deals";
-import type { DepositInput } from "./deposits";
+import { viaOf, type DepositInput } from "./deposits";
 
 /**
  * The counter — fast entry. A sale or a purchase and, when the client or the
@@ -21,9 +21,9 @@ type Raw = Record<string, string | boolean | null | undefined>;
 export type SaleInput = {
   deal: DealInput;
   /** hand the currency over now — out of this account (the currency's cash account by default) */
-  handOver?: { accountCode?: string | null } | null;
+  handOver?: { accountCode?: string | null; via?: "CASH" | "BANK" | null } | null;
   /** take the rupees now — the billed amount unless a different one is given; into this account */
-  collect?: { inrAmount?: string | null; accountCode?: string | null; allowAdvance?: boolean } | null;
+  collect?: { inrAmount?: string | null; accountCode?: string | null; allowAdvance?: boolean; referenceNo?: string | null } | null;
 };
 
 export type PostedSale = {
@@ -51,7 +51,7 @@ export async function postSale(s: Session, v: SaleInput): Promise<PostedSale> {
     if (v.handOver) {
       const [pr] = await tx<{ r: Raw }[]>`select ex.fn_post_payout(${tx.json({
         client_id: d.clientId, date: d.date ?? null, currency: d.fxCurrency, fx_amount: String(deal.fx_amount ?? d.fxAmount),
-        account_code: v.handOver.accountCode ?? null, reference_no: d.referenceNo ?? null,
+        account_code: v.handOver.accountCode ?? null, reference_no: d.referenceNo ?? null, via: viaOf(v.handOver.via),
         narration: `Handed over with ${String(deal.voucher_no)}`,
         client_ref: d.clientRef ? `${d.clientRef}:pay` : null,
       } as never)}) as r`;
@@ -62,7 +62,8 @@ export async function postSale(s: Session, v: SaleInput): Promise<PostedSale> {
         client_id: d.clientId, date: d.date ?? null,
         inr_amount: v.collect.inrAmount ?? String(deal.billed_inr),
         account_code: v.collect.accountCode ?? null, allow_advance: v.collect.allowAdvance ?? false,
-        reference_no: d.referenceNo ?? null, narration: `Received against ${String(deal.voucher_no)}`,
+        // the rupees have their own bank reference; an older phone sends one reference for everything
+        reference_no: (v.collect.referenceNo !== undefined ? v.collect.referenceNo : d.referenceNo) ?? null, narration: `Received against ${String(deal.voucher_no)}`,
         client_ref: d.clientRef ? `${d.clientRef}:rct` : null,
       } as never)}) as r`;
       receipt = { id: String(rr.r.id), voucherNo: String(rr.r.voucher_no), inrAmount: String(rr.r.inr_amount), nowOwed: String(rr.r.now_owed), advanceInr: String(rr.r.advance_inr ?? "0") };
@@ -81,7 +82,7 @@ export async function postSale(s: Session, v: SaleInput): Promise<PostedSale> {
 export type PurchaseInput = {
   deposit: DepositInput;
   /** pay the depositor now, in rupees, at this rate — 1 unit of the currency held (dealing currency, or the one kept) in rupees; accountCode: the rupee account paid from */
-  payNow?: { rate: string; accountCode?: string | null } | null;
+  payNow?: { rate: string; accountCode?: string | null; referenceNo?: string | null } | null;
 };
 
 export type PostedPurchase = {
@@ -94,7 +95,7 @@ export async function postPurchase(s: Session, v: PurchaseInput): Promise<Posted
   const d = v.deposit;
   const depPayload = {
     depositor_id: d.depositorId, date: d.date ?? null, currency: d.currency ?? null, fx_amount: d.fxAmount,
-    to_primary_rate: d.toPrimaryRate ?? null, keep: d.keep ?? false, rate: d.rate, reference_no: d.referenceNo ?? null,
+    to_primary_rate: d.toPrimaryRate ?? null, keep: d.keep ?? false, rate: d.rate, reference_no: d.referenceNo ?? null, via: viaOf(d.via),
     narration: d.narration ?? null, rate_justification: d.rateJustification ?? null, client_ref: d.clientRef ?? null,
   };
   return withTenant(await tenantOf(s), async (tx) => {
@@ -105,7 +106,7 @@ export async function postPurchase(s: Session, v: PurchaseInput): Promise<Posted
       const [sr] = await tx<{ r: Raw }[]>`select ex.fn_post_settlement(${tx.json({
         depositor_id: d.depositorId, date: d.date ?? null, currency: dep.currency ?? null,
         fx_amount: String(dep.fx_amount), rate: v.payNow.rate,
-        account_code: v.payNow.accountCode ?? null, reference_no: d.referenceNo ?? null,
+        account_code: v.payNow.accountCode ?? null, reference_no: (v.payNow.referenceNo !== undefined ? v.payNow.referenceNo : d.referenceNo) ?? null,
         narration: `Paid on the spot for ${String(dep.voucher_no)}`,
         client_ref: d.clientRef ? `${d.clientRef}:set` : null,
       } as never)}) as r`;

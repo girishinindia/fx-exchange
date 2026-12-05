@@ -18,6 +18,8 @@ export type PayoutInput = {
   referenceNo?: string | null;
   narration?: string | null;
   clientRef?: string | null;
+  /** how the currency went out: notes over the counter, or through the bank */
+  via?: "CASH" | "BANK" | null;
 };
 
 export type ReceiptInput = {
@@ -48,6 +50,7 @@ export async function postPayout(s: Session, v: PayoutInput): Promise<PostedPayo
     fx_amount: v.fxAmount,
     account_code: v.accountCode ?? null,
     reference_no: v.referenceNo ?? null,
+    via: v.via === "CASH" || v.via === "BANK" ? v.via : null,
     narration: v.narration ?? null,
     client_ref: v.clientRef ?? null,
   };

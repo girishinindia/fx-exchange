@@ -127,8 +127,10 @@ function DateRow({ today }: { today: string }) {
  * only when Bank is the one picked. Two grid cells. A value of "later" (a trade marked "not paid
  * yet") leaves neither picked and posts no account.
  */
-function Money({ label, name, rupee, value, onChange }: {
+function Money({ label, name, rupee, value, onChange, refName = "referenceNo" }: {
   label: string; name: string; rupee: CashOpt[]; value: string; onChange: (v: string) => void;
+  /** Buy and Sell carry two references — the currency's and the rupees' — so the rupee one is renamed there */
+  refName?: string;
 }) {
   const short = (c: CashOpt) => c.name.replace(/ — .*$/, "");
   const picked = rupee.find((c) => c.code === value);
@@ -141,7 +143,29 @@ function Money({ label, name, rupee, value, onChange }: {
       </div>
       {picked && isBank(picked)
         ? <label className="block"><Label>Transaction ref no.</Label>
-            <input name="referenceNo" placeholder="NEFT / UPI / cheque no." maxLength={60} className={fieldCls} /></label>
+            <input name={refName} placeholder="NEFT / UPI / cheque no." maxLength={60} className={fieldCls} /></label>
+        : <div className="hidden sm:block" />}
+    </>
+  );
+}
+
+/**
+ * How the currency itself moved — notes over the counter, or through the bank — and the bank's
+ * reference when it was the bank. A mark on the voucher: the currency still has one pocket.
+ * Two grid cells, like Money.
+ */
+function Via({ label }: { label: string }) {
+  const [via, setVia] = useState<"CASH" | "BANK">("CASH");
+  return (
+    <>
+      <div>
+        <Label>{label}</Label>
+        <Seg value={via} onChange={setVia} options={[{ value: "CASH", label: "Cash" }, { value: "BANK", label: "Bank" }]} />
+        <input type="hidden" name="via" value={via} />
+      </div>
+      {via === "BANK"
+        ? <label className="block"><Label>Transaction ref no.</Label>
+            <input name="referenceNo" placeholder="SWIFT / wire / transfer no." maxLength={60} className={fieldCls} /></label>
         : <div className="hidden sm:block" />}
     </>
   );
@@ -286,7 +310,9 @@ function BuyLine(p: Shared) {
   const [keep, setKeep] = useState(true);
   const [toPrimary, setToPrimary] = useState("");
   const cashCode = rupee[0]?.code ?? `CASH-${p.base}`;
-  const [pay, setPay] = useState(cashCode);           // the rupee account it is paid from, or "later" = not paid yet
+  // the rupee account it is paid from, or "later" = not paid yet. A deposit opens unpaid: the
+  // party leaves currency with the desk the way money is left with a bank, and is paid another day.
+  const [pay, setPay] = useState("later");
   const [otherRate, setOtherRate] = useState(false);  // paid at a rate other than the one booked
   const [payRate, setPayRate] = useState("");
 
@@ -337,19 +363,24 @@ function BuyLine(p: Shared) {
       )}
 
       <div className="grid gap-3 sm:grid-cols-[1.3fr_1fr_1fr]">
-        <Money label="₹ paid from" name="paidBy" rupee={rupee} value={from} onChange={setPay} />
-        {paidNow && otherRate && <label className="block"><Label tone="amber">Rate paid — ₹ per 1 {heldCur}</Label>
-          <input inputMode="decimal" value={payRate} onChange={(e) => setPayRate(e.target.value)} placeholder="rate paid today" required autoFocus className={cn(rateCls, numCls)} /></label>}
-        <input type="hidden" name="payNow" value={paidNow ? "on" : ""} />
-        {paidNow && <input type="hidden" name="payRate" value={otherRate ? payRate : rateStr} />}
+        <Via label={`${currency} received in`} />
       </div>
+      <input type="hidden" name="payNow" value={paidNow ? "on" : ""} />
+      {paidNow && <input type="hidden" name="payRate" value={otherRate ? payRate : rateStr} />}
+      {paidNow && (
+        <div className="grid gap-3 sm:grid-cols-[1.3fr_1fr_1fr]">
+          <Money label="₹ paid from" name="paidBy" refName="payReferenceNo" rupee={rupee} value={from} onChange={setPay} />
+          {otherRate && <label className="block"><Label tone="amber">Rate paid — ₹ per 1 {heldCur}</Label>
+            <input inputMode="decimal" value={payRate} onChange={(e) => setPayRate(e.target.value)} placeholder="rate paid today" required autoFocus className={cn(rateCls, numCls)} /></label>}
+        </div>
+      )}
       <p className="text-xs text-slate-500">
         {paidNow
           ? <><Icon name="fa-arrow-right-from-bracket" className="mr-1" />{held > 0 && payRt > 0 ? <>₹ out now: <b>{formatINR(r2(held * payRt))}</b></> : <>The rupees go out now, at the rate typed above.</>}
               <button type="button" onClick={() => { setOtherRate((o) => !o); setPayRate(""); }} className="ml-3 text-sky-700 hover:underline">{otherRate ? "paid at the same rate" : "paid at a different rate"}</button>
               {!party?.walk_in && <button type="button" onClick={() => { setPay("later"); setOtherRate(false); }} className="ml-3 text-sky-700 hover:underline">not paid yet</button>}</>
-          : <><Icon name="fa-clock" className="mr-1" />Not paid yet — it waits on Home under <b>Pay</b>.
-              <button type="button" onClick={() => setPay(cashCode)} className="ml-3 text-sky-700 hover:underline">paid now</button></>}
+          : <><Icon name="fa-clock" className="mr-1" />No rupees are paid now — it waits on Home under <b>Pay</b>.
+              <button type="button" onClick={() => setPay(cashCode)} className="ml-3 text-sky-700 hover:underline">rupees paid now</button></>}
       </p>
 
       <Notes placeholder="brought from Dubai" />
@@ -390,7 +421,8 @@ function SellLine(p: Shared) {
   const cashCode = rupee[0]?.code ?? `CASH-${p.base}`;
   // the rupee account it comes into, or "later" = not paid yet. An account that may only book
   // deals (no voucher.create) posts the deal alone: the receipt and the hand-over wait on Home.
-  const [recv, setRecv] = useState(p.canCreate ? cashCode : "later");
+  // A sale opens unpaid, like a deposit: the client's rupees are taken another day with Receive ₹.
+  const [recv, setRecv] = useState("later");
   const drawers = p.cash.filter((c) => c.currency_code.trim() === currency);
   const [drawer, setDrawer] = useState("");
 
@@ -459,19 +491,24 @@ function SellLine(p: Shared) {
       {p.canCreate ? (
         <>
           <div className="grid gap-3 sm:grid-cols-[1.3fr_1fr_1fr]">
-            <Money label="₹ received in" name="paidBy" rupee={rupee} value={into} onChange={setRecv} />
+            <Via label={`${currency} given from`} />
             {drawers.length > 1 && (
               <label className="block"><Label>{currency} given out of</Label>
                 <select name="handOverAccount" value={drawer || drawers[0].code} onChange={(e) => setDrawer(e.target.value)} className={fieldCls}>
                   {drawers.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
                 </select></label>)}
           </div>
+          {receivedNow && (
+            <div className="grid gap-3 sm:grid-cols-[1.3fr_1fr_1fr]">
+              <Money label="₹ received in" name="paidBy" refName="payReferenceNo" rupee={rupee} value={into} onChange={setRecv} />
+            </div>
+          )}
           <p className="text-xs text-slate-500">
             {receivedNow
               ? <><Icon name="fa-arrow-right-to-bracket" className="mr-1" />{billed > 0 ? <>₹ in now: <b>{formatINR(billed)}</b></> : <>The rupees come in now.</>} The {currency} is handed over with the sale.
                   {!party?.walk_in && <button type="button" onClick={() => setRecv("later")} className="ml-3 text-sky-700 hover:underline">not paid yet</button>}</>
-              : <><Icon name="fa-clock" className="mr-1" />Not paid yet — it waits on Home under <b>Receive ₹</b>. The {currency} is handed over with the sale.
-                  <button type="button" onClick={() => setRecv(cashCode)} className="ml-3 text-sky-700 hover:underline">paid now</button></>}
+              : <><Icon name="fa-clock" className="mr-1" />No rupees are taken now — they wait on Home under <b>Receive ₹</b>. The {currency} is handed over with the sale.
+                  <button type="button" onClick={() => setRecv(cashCode)} className="ml-3 text-sky-700 hover:underline">rupees received now</button></>}
           </p>
         </>
       ) : (
@@ -595,6 +632,10 @@ function HandOverLine(p: Shared) {
       </div>
       <input type="hidden" name="clientId" value={row?.party_id ?? ""} />
       <input type="hidden" name="currency" value={cur} />
+
+      <div className="grid gap-3 sm:grid-cols-[1.3fr_1fr_1fr]">
+        <Via label={`${cur || "Currency"} given from`} />
+      </div>
 
       <Notes placeholder="collected by the client's driver" />
 

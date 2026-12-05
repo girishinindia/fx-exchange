@@ -82,12 +82,12 @@ export async function daySheet(s: Session, date?: string): Promise<DaySheet> {
     // the day's vouchers, oldest first, with the deal / deposit behind each where there is one
     const vouchers = await tx<{
       id: string; voucher_no: string; voucher_type: string; status: string; time: string; party_id: string | null; party_name: string | null;
-      narration: string | null; reference_no: string | null; reversal_of_no: string | null; client_ref: string | null;
+      narration: string | null; reference_no: string | null; reversal_of_no: string | null; client_ref: string | null; via: string | null;
       deal_cur: string | null; deal_fx: string | null; deal_rate: string | null; deal_margin: string | null; deal_src: string | null; deal_src_amount: string | null; deal_cost: string | null;
       dep_cur: string | null; dep_fx: string | null; dep_rate: string | null; dep_recv_cur: string | null; dep_recv: string | null; dep_kept: boolean | null;
     }[]>`
       select v.id, v.voucher_no, v.voucher_type, v.status, to_char(v.posted_at at time zone ${co.tz}, 'HH24:MI') as time,
-             v.party_id, p.full_name as party_name, v.narration, v.reference_no, rv.voucher_no as reversal_of_no, v.client_ref,
+             v.party_id, p.full_name as party_name, v.narration, v.reference_no, rv.voucher_no as reversal_of_no, v.client_ref, v.via,
              trim(d.fx_currency) as deal_cur, d.fx_amount::text as deal_fx, d.fx_to_inr_rate::text as deal_rate, d.margin_inr::text as deal_margin,
              trim(d.src_currency) as deal_src, d.src_amount::text as deal_src_amount, d.src_cost_inr::text as deal_cost,
              trim(dp.currency_code) as dep_cur, dp.fx_amount::text as dep_fx, dp.manual_rate::text as dep_rate,
@@ -135,6 +135,8 @@ export async function daySheet(s: Session, date?: string): Promise<DaySheet> {
       partyLines.set(String(l.voucher_id), arr);
     }
 
+    // how the currency of a deposit or a hand-over moved, when the desk said
+    const byVia = (via: string | null) => via === "BANK" ? " · by bank" : via === "CASH" ? " · by cash" : "";
     const rows: DayRow[] = vouchers.map((v) => {
       const cells = cellsByVoucher.get(String(v.id)) ?? {};
       const pl = partyLines.get(String(v.id)) ?? [];
@@ -162,14 +164,14 @@ export async function daySheet(s: Session, date?: string): Promise<DaySheet> {
           const changed = v.dep_recv_cur && v.dep_recv_cur !== v.dep_cur;
           remark = `bought ${fmtQty(num(changed ? v.dep_recv : v.dep_fx))} ${changed ? v.dep_recv_cur : v.dep_cur} from ${who}` +
             (changed ? ` → ${fmtQty(num(v.dep_fx))} ${v.dep_cur}` : "") +
-            ` @ ${fmtRate(num(v.dep_rate))} a ${v.dep_cur}` + (v.dep_kept ? " · kept as " + v.dep_cur : "");
+            ` @ ${fmtRate(num(v.dep_rate))} a ${v.dep_cur}` + (v.dep_kept ? " · kept as " + v.dep_cur : "") + byVia(v.via);
           break;
         }
         case "PAYOUT": {
           line = "Handed over";
           const cp = pl.find((l) => l.group === "CURRENCY_PAYABLE");
           currency = cp?.currency ?? null;
-          remark = cp ? `handed ${fmtQty(Math.abs(cp.fx))} ${cp.currency} to ${who}` : `handed currency to ${who}`;
+          remark = (cp ? `handed ${fmtQty(Math.abs(cp.fx))} ${cp.currency} to ${who}` : `handed currency to ${who}`) + byVia(v.via);
           break;
         }
         case "RECEIPT": {

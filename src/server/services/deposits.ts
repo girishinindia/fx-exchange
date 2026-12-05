@@ -40,7 +40,13 @@ export type DepositInput = {
   narration?: string | null;
   rateJustification?: string | null;
   clientRef?: string | null;
+  /** how the currency arrived: notes over the counter, or through the bank */
+  via?: Via | null;
 };
+
+/** How currency came in or went out. A mark on the voucher — the currency still has one pocket. */
+export type Via = "CASH" | "BANK";
+export const viaOf = (v: unknown): Via | null => { const t = typeof v === "string" ? v.trim().toUpperCase() : ""; return t === "CASH" || t === "BANK" ? t : null; };
 
 export type SettlementInput = {
   depositorId: number;
@@ -88,6 +94,7 @@ export async function postDeposit(s: Session, d: DepositInput): Promise<PostedDe
     keep: d.keep ?? false,
     rate: d.rate,
     reference_no: d.referenceNo ?? null,
+    via: viaOf(d.via),
     narration: d.narration ?? null,
     rate_justification: d.rateJustification ?? null,
     client_ref: d.clientRef ?? null,

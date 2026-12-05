@@ -8,7 +8,7 @@ import { requireSession } from "@/lib/session";
 import { postPurchase, postSale } from "@/server/services/counter";
 import { postExpense, postTransfer } from "@/server/services/day";
 import { postPayout, postReceipt } from "@/server/services/clients";
-import { postSettlement } from "@/server/services/deposits";
+import { postSettlement, viaOf } from "@/server/services/deposits";
 
 const Sale = z.object({
   clientId: z.coerce.number().int().positive("Choose the client"),
@@ -78,8 +78,8 @@ export async function postSaleAction(_p: ActionState, fd: FormData): Promise<Act
       deal: { clientId: d.clientId, date: d.date, fxCurrency: d.fxCurrency, fxAmount: d.fxAmount, fxToInrRate: d.fxToInrRate,
         srcCurrency, srcAmount: ownStock ? null : d.srcAmount,
         referenceNo: d.referenceNo, narration: d.narration, rateJustification: d.rateJustification, clientRef: d.clientRef },
-      handOver: on(fd, "handOver") ? { accountCode: str(fd, "handOverAccount") } : null,
-      collect: on(fd, "collect") ? { accountCode: str(fd, "paidBy") ?? str(fd, "collectAccount") } : null,
+      handOver: on(fd, "handOver") ? { accountCode: str(fd, "handOverAccount"), via: viaOf(fd.get("via")) } : null,
+      collect: on(fd, "collect") ? { accountCode: str(fd, "paidBy") ?? str(fd, "collectAccount"), referenceNo: str(fd, "payReferenceNo") } : null,
     });
     refresh();
     const bits = [`Sold ${formatQty(posted.deal.fxAmount)} ${d.fxCurrency} — ${posted.deal.voucherNo}, ${Number(posted.deal.marginInr) < 0 ? "loss" : "margin"} ${formatINR(Math.abs(Number(posted.deal.marginInr)))}`];
@@ -103,8 +103,8 @@ export async function postPurchaseAction(_p: ActionState, fd: FormData): Promise
     const posted = await postPurchase(s, {
       deposit: { depositorId: d.depositorId, date: d.date, currency: d.currency, fxAmount: d.fxAmount, keep,
         toPrimaryRate: !keep && d.toPrimaryRate ? d.toPrimaryRate : null, rate: d.rate,
-        referenceNo: d.referenceNo, narration: d.narration, rateJustification: d.rateJustification, clientRef: d.clientRef },
-      payNow: payNow ? { rate: d.payRate!, accountCode: str(fd, "paidBy") ?? str(fd, "payAccount") } : null,
+        referenceNo: d.referenceNo, narration: d.narration, rateJustification: d.rateJustification, clientRef: d.clientRef, via: viaOf(fd.get("via")) },
+      payNow: payNow ? { rate: d.payRate!, accountCode: str(fd, "paidBy") ?? str(fd, "payAccount"), referenceNo: str(fd, "payReferenceNo") } : null,
     });
     refresh();
     const bits = [`Bought ${formatQty(posted.deposit.fxAmount)} ${posted.deposit.currency || d.currency} — ${posted.deposit.voucherNo}, worth ${formatINR(posted.deposit.inrAmount)}`];
@@ -186,7 +186,7 @@ export async function postHandOverAction(_p: ActionState, fd: FormData): Promise
     const s = await requireSession();
     const v = HandOver.safeParse(Object.fromEntries(fd));
     if (!v.success) return { fieldErrors: fieldErrors(v.error), error: v.error.issues[0]?.message };
-    const posted = await postPayout(s, v.data);
+    const posted = await postPayout(s, { ...v.data, via: viaOf(fd.get("via")) });
     refresh();
     return { ok: true, message: `Handed over ${formatQty(posted.fxAmount)} ${posted.currency} — ${posted.voucherNo}${Number(posted.nowDueFx) > 0 ? ` · still to deliver ${formatQty(posted.nowDueFx)} ${posted.currency}` : " · fully delivered"}` };
   });

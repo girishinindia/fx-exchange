@@ -830,11 +830,11 @@ export const REPORTS: Record<string, ReportDef> = {
       const like = p.q ? `%${p.q}%` : null;
       const rows = await tx<{
         voucher_no: string; deposit_date: string; depositor_name: string; currency_code: string;
-        fx_amount: string; manual_rate: string; inr_amount: string; fx_unallocated: string; reference_no: string | null;
+        fx_amount: string; manual_rate: string; inr_amount: string; fx_unallocated: string; reference_no: string | null; via: string | null;
       }[]>`
         select d.voucher_no, to_char(d.deposit_date, 'YYYY-MM-DD') as deposit_date, d.depositor_name,
                trim(d.currency_code) as currency_code, d.fx_amount, d.manual_rate, d.inr_amount, d.fx_unallocated,
-               v.reference_no
+               v.reference_no, v.via
           from ex.v_deposit_status d
           join ex.voucher v on v.id = d.voucher_id
          where d.deposit_date between ${p.from}::date and ${p.to}::date
@@ -849,13 +849,14 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "rate", label: "Rate", type: "rate" },
         { key: "value", label: "Value (₹)", type: "money", total: true },
         { key: "unspent", label: "Still unspent", type: "qty", total: true },
+        { key: "via", label: "Came by", type: "text" },
         { key: "reference", label: "Reference", type: "text" },
       ];
       const out: Row[] = rows.map((r) => ({
         date: r.deposit_date, voucher: r.voucher_no, depositor: r.depositor_name, currency: r.currency_code,
         amount: Number(r.fx_amount).toFixed(4), rate: Number(r.manual_rate).toFixed(6),
         value: Number(r.inr_amount).toFixed(2), unspent: Number(r.fx_unallocated).toFixed(2),
-        reference: r.reference_no,
+        via: r.via === "BANK" ? "Bank" : r.via === "CASH" ? "Cash" : null, reference: r.reference_no,
       }));
       return { columns, rows: out, totals: sumRows(out, columns, "Total") };
     },
@@ -925,11 +926,11 @@ export const REPORTS: Record<string, ReportDef> = {
       const like = p.q ? `%${p.q}%` : null;
       const rows = await tx<{
         voucher_no: string; voucher_date: string; full_name: string; currency_code: string;
-        fx_amount: string; manual_rate: string; inr_amount: string; reference_no: string | null;
+        fx_amount: string; manual_rate: string; inr_amount: string; reference_no: string | null; via: string | null;
       }[]>`
         select v.voucher_no, to_char(v.voucher_date, 'YYYY-MM-DD') as voucher_date, pa.full_name,
                trim(l.currency_code) as currency_code, l.fx_amount::text, l.manual_rate::text,
-               l.inr_amount::text, v.reference_no
+               l.inr_amount::text, v.reference_no, v.via
           from ex.voucher v
           join ex.voucher_line l on l.voucher_id = v.id
           join ex.account a on a.id = l.account_id and a.account_group = 'CURRENCY_PAYABLE'
@@ -947,12 +948,13 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "amount", label: "Handed over", type: "qty" },   // mixed currencies never add up
         { key: "rate", label: "Carried at", type: "rate" },
         { key: "value", label: "Value (₹)", type: "money", total: true },
+        { key: "via", label: "Went by", type: "text" },
         { key: "reference", label: "Reference", type: "text" },
       ];
       const out: Row[] = rows.map((r) => ({
         voucher: r.voucher_no, date: r.voucher_date, client: r.full_name, currency: r.currency_code,
         amount: Number(r.fx_amount).toFixed(4), rate: Number(r.manual_rate).toFixed(6),
-        value: Number(r.inr_amount).toFixed(2), reference: r.reference_no,
+        value: Number(r.inr_amount).toFixed(2), via: r.via === "BANK" ? "Bank" : r.via === "CASH" ? "Cash" : null, reference: r.reference_no,
       }));
       return { columns, rows: out, totals: sumRows(out, columns, "Total") };
     },

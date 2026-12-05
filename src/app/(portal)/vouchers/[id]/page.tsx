@@ -95,6 +95,7 @@ export default async function VoucherPage({ params }: PageProps<"/vouchers/[id]"
         <Card title="Details" icon="fa-circle-info">
           <dl className="space-y-1.5 text-slate-600">
             {v.narration && <div><dt className="inline font-medium text-slate-700">Narration: </dt><dd className="inline">{v.narration}</dd></div>}
+            {v.via && <div><dt className="inline font-medium text-slate-700">Currency {v.voucher_type === "DEPOSIT" ? "came" : "went"} by: </dt><dd className="inline">{v.via === "BANK" ? "Bank" : "Cash"}</dd></div>}
             {v.reference_no && <div><dt className="inline font-medium text-slate-700">Reference: </dt><dd className="inline">{v.reference_no}</dd></div>}
             <div><dt className="inline font-medium text-slate-700">Posted: </dt><dd className="inline">{fmtDate(v.voucher_date)} at {fmtTime(v.posted_at)} by {v.created_by_name}</dd></div>
           </dl>

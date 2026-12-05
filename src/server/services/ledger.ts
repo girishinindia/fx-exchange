@@ -16,6 +16,8 @@ export type VoucherRow = {
   party_id: string | null; party_name: string | null; narration: string | null; reference_no: string | null;
   total_inr: string; created_by_name: string | null; posted_at: Date;
   reversal_of: string | null; reversed_by: string | null;
+  /** a deposit or a hand-over: whether the currency moved as notes or through the bank */
+  via?: "CASH" | "BANK" | null;
   reversal_of_no: string | null; reversed_by_no: string | null;
   /** what moved in the drawers: rupee accounts as "Cash −4,525 · Bank +8,450", foreign currency as "USD −100" (0023) */
   cash_move: string | null; fx_move: string | null;
@@ -110,7 +112,7 @@ export async function getVoucher(s: Session, id: number): Promise<{ voucher: Vou
       select v.id, v.voucher_no, v.voucher_type, to_char(v.voucher_date, 'YYYY-MM-DD') as voucher_date, v.status,
              v.party_id, p.full_name as party_name, v.narration, v.reference_no, v.total_inr::text,
              u.full_name as created_by_name, v.posted_at,
-             v.reversal_of, v.reversed_by,
+             v.reversal_of, v.reversed_by, v.via,
              (select o.voucher_no from ex.voucher o where o.id = v.reversal_of) as reversal_of_no,
              (select o.voucher_no from ex.voucher o where o.id = v.reversed_by) as reversed_by_no
         from ex.voucher v
