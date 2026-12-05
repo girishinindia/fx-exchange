@@ -135,7 +135,7 @@ export default async function DepositsPage({ searchParams }: PageProps<"/deposit
                     <td className="px-3 py-2 text-right tabular-nums font-medium">{formatINR(d.outstanding_inr)}</td>
                     <td className="px-3 py-2 text-right">
                       {Number(d.outstanding_inr) > 0 && perms.has("voucher.create") && (
-                        <Link href={`/settlements/new?depositor=${d.party_id}`} className="text-sm font-medium text-sky-700 hover:underline">Settle</Link>
+                        <Link href={`/entry?mode=pay&party=${d.party_id}`} className="text-sm font-medium text-sky-700 hover:underline">Settle</Link>
                       )}
                     </td>
                   </tr>

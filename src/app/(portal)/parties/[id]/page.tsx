@@ -95,7 +95,7 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
               <LinkButton href={`/reports/depositorstatement?party=${party.id}`} icon="fa-file-invoice-dollar" variant="ghost">Depositor statement</LinkButton>
             )}
             {party.is_depositor && perms.has("voucher.create") && Number(payable) > 0 && (
-              <LinkButton href={`/settlements/new?depositor=${party.id}`} icon="fa-up-long" variant="ghost">Settle</LinkButton>
+              <LinkButton href={`/entry?mode=pay&party=${party.id}`} icon="fa-up-long" variant="ghost">Settle</LinkButton>
             )}
             {perms.has("party.manage") && <LinkButton href={`/parties/${party.id}/edit`} icon="fa-pen" variant="ghost">Edit</LinkButton>}
           </span>

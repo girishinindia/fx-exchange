@@ -44,6 +44,18 @@ describe("shortcut keys", () => {
     expect(go("Slash", "/")).toBe("search");
   });
 
+  it("in the Simple portal every entry key opens its line on the Entry page", () => {
+    const list = allowedShortcuts(EVERYTHING, { isAdmin: true, mode: "simple" });
+    const go = (code: string, key: string) => matchShortcut(list, ev(code, key), false)?.href;
+    expect(go("KeyD", "d")).toBe("/entry?mode=buy");
+    expect(go("KeyS", "s")).toBe("/entry?mode=sell");
+    expect(go("KeyH", "h")).toBe("/entry?mode=handover");
+    expect(go("KeyR", "r")).toBe("/entry?mode=receive");
+    expect(go("KeyP", "p")).toBe("/entry?mode=pay");
+    expect(go("KeyE", "e")).toBe("/entry?mode=expense");
+    expect(go("KeyT", "t")).toBe("/entry?mode=transfer");
+  });
+
   it("works by the physical key — Caps Lock or a Gujarati layout makes no difference", () => {
     const list = allowedShortcuts(EVERYTHING, { isAdmin: true, mode: "full" });
     expect(matchShortcut(list, ev("KeyD", "D"), false)?.id).toBe("deposit");

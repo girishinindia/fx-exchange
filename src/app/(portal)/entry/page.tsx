@@ -9,13 +9,13 @@ import { requireSession, tenantOf } from "@/lib/session";
 import { daySheet, walkIn } from "@/server/services/day";
 import { availableDeposits } from "@/server/services/deals";
 import { DayGrid } from "./DayGrid";
-import { EntryForm, type CashOpt, type ExpenseOpt, type LineKind, type PartyOpt } from "./EntryForm";
+import { EntryForm, type CashOpt, type DueOpt, type ExpenseOpt, type LineKind, type PartyOpt } from "./EntryForm";
 
 export const metadata: Metadata = { title: "Entry" };
 
 /**
- * The day sheet — the client's whiteboard, typed. The entry line on top (Buy | Sell | Expense |
- * Cash⇄Bank), the grid of the day underneath: one column per drawer, one row per line, closing
+ * The day sheet — the client's whiteboard, typed. The entry line on top (Buy | Sell · Receive ₹ |
+ * Hand over | Pay depositor · Expense | Cash⇄Bank), the grid of the day underneath: one column per drawer, one row per line, closing
  * at the bottom. Any past day opens the same way with ?date=.
  */
 export default async function EntryPage({ searchParams }: PageProps<"/entry">) {
@@ -24,7 +24,11 @@ export default async function EntryPage({ searchParams }: PageProps<"/entry">) {
   const perms = await getPermissions(s);
   const company = await getCompanyInfo(s);
   const sp = await searchParams;
-  const mode: LineKind = sp.mode === "buy" ? "buy" : sp.mode === "expense" ? "expense" : sp.mode === "transfer" ? "transfer" : "sell";
+  const kinds: LineKind[] = ["buy", "sell", "receive", "handover", "pay", "expense", "transfer"];
+  const mode: LineKind = kinds.find((k) => k === sp.mode) ?? "sell";
+  // ?party=<id> or ?due=<id>:<currency> — Home's to-do opens the line with the party chosen
+  const pre = typeof sp.due === "string" && /^\d+:[A-Z]{3}$/.test(sp.due) ? sp.due
+            : typeof sp.party === "string" && /^\d+$/.test(sp.party) ? sp.party : undefined;
   // ?party=walk-in — the W key: a counter sale with the walk-in customer already picked
   const walkInFirst = mode === "sell" && sp.party === "walk-in";
   const today = todayISO();
@@ -34,7 +38,7 @@ export default async function EntryPage({ searchParams }: PageProps<"/entry">) {
   // the walk-in party exists from the first time somebody who can post opens this page
   if (canEnter) await walkIn(s).catch(() => null);
 
-  const [parties, currencies, cash, expenseHeads] = await withTenant(await tenantOf(s), async (tx) => {
+  const [parties, currencies, cash, expenseHeads, clientDue, depositorDue] = await withTenant(await tenantOf(s), async (tx) => {
     const parties = await tx<PartyOpt[]>`
       select p.id::text as id, p.full_name, p.party_code, p.phone, p.is_client, p.is_depositor, (p.party_code = 'WALK-IN') as walk_in,
              coalesce((select sum(b.balance_inr) from ex.v_party_balance b where b.party_id = p.id and b.account_group = 'RECEIVABLE'), 0)::text as receivable_inr,
@@ -49,7 +53,13 @@ export default async function EntryPage({ searchParams }: PageProps<"/entry">) {
     const expenseHeads = await tx<ExpenseOpt[]>`
       select a.code, a.name from ex.account a
        where a.is_active and a.account_type = 'EXPENSE' and a.code not in ('FX-LOSS', 'UNREAL-FX') order by a.sort_order, a.name`;
-    return [parties, currencies.map((c) => c.code).filter((c) => c !== company.baseCurrency), cash, expenseHeads] as const;
+    const clientDue = await tx<DueOpt[]>`
+      select party_id::text, full_name, party_code, trim(currency_code) as currency_code, fx_due::text, inr_value::text
+        from ex.v_currency_due where fx_due > 0 order by full_name, currency_code`;
+    const depositorDue = await tx<DueOpt[]>`
+      select party_id::text, full_name, party_code, trim(currency_code) as currency_code, fx_due::text, inr_value::text
+        from ex.v_depositor_due where fx_due > 0 order by full_name, currency_code`;
+    return [parties, currencies.map((c) => c.code).filter((c) => c !== company.baseCurrency), cash, expenseHeads, clientDue, depositorDue] as const;
   });
   const deposits = perms.has("voucher.view") ? await availableDeposits(s) : [];
   const sheet = perms.has("report.view") ? await daySheet(s, date) : null;
@@ -60,12 +70,13 @@ export default async function EntryPage({ searchParams }: PageProps<"/entry">) {
     <div className="space-y-4">
       {canEnter && isToday ? (
         <Card>
-          <EntryForm key={`${mode}${walkInFirst ? "-walk-in" : ""}`} mode={mode} walkInFirst={walkInFirst} parties={parties} currencies={currencies} deposits={deposits} cash={cash} expenseHeads={expenseHeads}
+          <EntryForm key={`${mode}${walkInFirst ? "-walk-in" : ""}${pre ?? ""}`} mode={mode} walkInFirst={walkInFirst} preselect={pre} parties={parties} currencies={currencies} deposits={deposits} cash={cash} expenseHeads={expenseHeads}
+            clientDue={clientDue} depositorDue={depositorDue}
             base={company.baseCurrency} primary={company.primaryCurrency} today={today}
             canSell={perms.has("deal.manage")} canCreate={perms.has("voucher.create")} />
         </Card>
       ) : !isToday ? (
-        <Note tone="sky" icon="fa-calendar-day">You are looking at <b>{fmtDate(date)}</b>. New lines are added on today&rsquo;s sheet — <Link href="/entry" className="font-semibold underline">back to today</Link>. A line dated in the past can still be posted from the full forms under More.</Note>
+        <Note tone="sky" icon="fa-calendar-day">You are looking at <b>{fmtDate(date)}</b>. New lines are added on today&rsquo;s sheet — <Link href="/entry" className="font-semibold underline">back to today</Link>. A line dated in the past can be posted from today&apos;s sheet with “Today · change”.</Note>
       ) : (
         <Note tone="amber">Your account can read the day sheet but not add to it.</Note>
       )}

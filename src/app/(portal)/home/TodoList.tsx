@@ -4,12 +4,12 @@ import { formatINR, formatQty } from "@/lib/money";
 import type { TodoItem } from "@/server/services/counter";
 
 const STYLE: Record<TodoItem["kind"], { verb: string; icon: string; tone: string; href: (i: TodoItem) => string }> = {
-  HAND_OVER: { verb: "Hand over", icon: "fa-money-bill-transfer", tone: "bg-amber-100 text-amber-800 hover:bg-amber-200", href: (i) => `/payouts/new?due=${i.partyId}:${i.currency}` },
-  COLLECT:   { verb: "Collect",   icon: "fa-inbox",               tone: "bg-emerald-100 text-emerald-800 hover:bg-emerald-200", href: (i) => `/receipts/new?client=${i.partyId}` },
-  PAY:       { verb: "Pay",       icon: "fa-up-long",             tone: "bg-sky-100 text-sky-800 hover:bg-sky-200", href: (i) => `/settlements/new?depositor=${i.partyId}` },
+  HAND_OVER: { verb: "Hand over", icon: "fa-money-bill-transfer", tone: "bg-amber-100 text-amber-800 hover:bg-amber-200", href: (i) => `/entry?mode=handover&due=${i.partyId}:${i.currency}` },
+  COLLECT:   { verb: "Collect",   icon: "fa-inbox",               tone: "bg-emerald-100 text-emerald-800 hover:bg-emerald-200", href: (i) => `/entry?mode=receive&party=${i.partyId}` },
+  PAY:       { verb: "Pay",       icon: "fa-up-long",             tone: "bg-sky-100 text-sky-800 hover:bg-sky-200", href: (i) => `/entry?mode=pay&party=${i.partyId}` },
 };
 
-/** What is still open, one line per action; the button opens the existing form, pre-filled. */
+/** What is still open, one line per action; the button opens that line on the Entry page, party chosen. */
 export function TodoList({ items, compact = false }: { items: TodoItem[]; compact?: boolean }) {
   if (items.length === 0) return null;
   return (

@@ -33,12 +33,18 @@ const VIEW_LIST = ["voucher.view", "report.view"];
 
 export const SHORTCUTS: Shortcut[] = [
   // ---- a new entry
-  { id: "deposit",    group: "new", keys: ["D"], label: "Record a deposit",       href: "/deposits/new",    need: ["voucher.create"] },
-  { id: "deal",       group: "new", keys: ["S"], label: "Sell — book a deal",     href: "/deals/new",       need: ["deal.manage"] },
+  // the Simple portal opens every one of these as a line on the Entry page; the Full portal keeps its full forms
+  { id: "deposit",    group: "new", keys: ["D"], label: "Record a deposit",       href: "/deposits/new",    need: ["voucher.create"], mode: "full" },
+  { id: "deposit-s",  group: "new", keys: ["D"], label: "Buy — a deposit",        href: "/entry?mode=buy",  need: ["voucher.create"], mode: "simple" },
+  { id: "deal",       group: "new", keys: ["S"], label: "Sell — book a deal",     href: "/deals/new",       need: ["deal.manage"], mode: "full" },
+  { id: "deal-s",     group: "new", keys: ["S"], label: "Sell — book a deal",     href: "/entry?mode=sell", need: ["deal.manage"], mode: "simple" },
   { id: "walkin",     group: "new", keys: ["W"], label: "Walk-in sale",           href: "/entry?mode=sell&party=walk-in", need: ["deal.manage"] },
-  { id: "payout",     group: "new", keys: ["H"], label: "Hand currency over",     href: "/payouts/new",     need: ["voucher.create"] },
-  { id: "receipt",    group: "new", keys: ["R"], label: "Record a receipt",       href: "/receipts/new",    need: ["voucher.create"] },
-  { id: "settlement", group: "new", keys: ["P"], label: "Pay a depositor",        href: "/settlements/new", need: ["voucher.create"] },
+  { id: "payout",     group: "new", keys: ["H"], label: "Hand currency over",     href: "/payouts/new",     need: ["voucher.create"], mode: "full" },
+  { id: "payout-s",   group: "new", keys: ["H"], label: "Hand currency over",     href: "/entry?mode=handover", need: ["voucher.create"], mode: "simple" },
+  { id: "receipt",    group: "new", keys: ["R"], label: "Record a receipt",       href: "/receipts/new",    need: ["voucher.create"], mode: "full" },
+  { id: "receipt-s",  group: "new", keys: ["R"], label: "Receive ₹ from a client", href: "/entry?mode=receive", need: ["voucher.create"], mode: "simple" },
+  { id: "settlement", group: "new", keys: ["P"], label: "Pay a depositor",        href: "/settlements/new", need: ["voucher.create"], mode: "full" },
+  { id: "settlement-s", group: "new", keys: ["P"], label: "Pay a depositor",      href: "/entry?mode=pay",  need: ["voucher.create"], mode: "simple" },
   { id: "expense",    group: "new", keys: ["E"], label: "Expense",                href: "/entry?mode=expense",  need: ["voucher.create"] },
   { id: "transfer",   group: "new", keys: ["T"], label: "Cash ⇄ Bank",            href: "/entry?mode=transfer", need: ["voucher.create"] },
   { id: "voucher",    group: "new", keys: ["J"], label: "Journal — new voucher",  href: "/vouchers/new",    need: ["voucher.create"] },

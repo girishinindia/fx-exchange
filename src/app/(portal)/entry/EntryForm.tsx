@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { postExpenseAction, postPurchaseAction, postSaleAction, postTransferAction } from "@/app/actions/counter";
+import {
+  postExpenseAction, postHandOverAction, postPayDepositorAction, postPurchaseAction, postReceiveAction,
+  postSaleAction, postTransferAction,
+} from "@/app/actions/counter";
 import { useFormAction } from "@/components/useFormAction";
 import { Icon, Note, cn } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
@@ -12,88 +15,364 @@ export type PartyOpt = { id: string; full_name: string; party_code: string; phon
 export type DepositOpt = { deposit_id: string; voucher_no: string; depositor_name: string; manual_rate: string; fx_unallocated: string; currency_code: string };
 export type CashOpt = { code: string; name: string; currency_code: string };
 export type ExpenseOpt = { code: string; name: string };
+/** one open promise: a client still to be given a currency, or a depositor still to be paid for one */
+export type DueOpt = { party_id: string; full_name: string; party_code: string; currency_code: string; fx_due: string; inr_value: string };
 
-export type LineKind = "buy" | "sell" | "expense" | "transfer";
+export type LineKind = "buy" | "sell" | "receive" | "handover" | "pay" | "expense" | "transfer";
 
 type Props = {
   mode: LineKind;
   /** the W key: open on Sell with the walk-in customer already chosen */
   walkInFirst?: boolean;
+  /** ?party= / ?due= from Home's to-do: the party (and currency) to open with */
+  preselect?: string;
   parties: PartyOpt[];
   currencies: string[];      // every currency the desk deals in, the dealing currency first
   deposits: DepositOpt[];    // oldest first, with something left, any currency
   cash: CashOpt[];
   expenseHeads: ExpenseOpt[];
+  clientDue: DueOpt[];       // currency still to hand over, per client and currency
+  depositorDue: DueOpt[];    // currency still owed to depositors, per depositor and currency
   base: string; primary: string; today: string;
   canSell: boolean; canCreate: boolean;
 };
 
-const num = (v: string) => { const n = Number(v.replace(/,/g, "")); return Number.isFinite(n) ? n : 0; };
+type Shared = Props & { onSaved: (message: string) => void; onFailed: () => void };
 
-/**
- * The entry line of the day sheet. Buy | Sell | Expense | Cash⇄Bank, the party (or walk-in),
- * currency, units, the rate — orange and empty every time — and which rupee drawer moved.
- * Buy and Sell settle on the spot unless "later" is chosen. After a save the line clears and
- * the cursor is back on the party, and the grid underneath has the new row.
- */
+const num = (v: string) => { const n = Number(v.replace(/,/g, "")); return Number.isFinite(n) ? n : 0; };
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/* ---------------------------------------------------------------------------------------------
+ * Small pieces every line uses
+ * ------------------------------------------------------------------------------------------- */
+
+const fieldCls = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-200";
+const rateCls = "w-full rounded-lg border-2 border-amber-400 bg-amber-50 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-200 placeholder:text-amber-700/60";
+const numCls = "text-right tabular-nums";
+
+function Label({ children, tone }: { children: ReactNode; tone?: "amber" }) {
+  return <span className={cn("mb-1 block text-[11px] font-semibold uppercase tracking-wide", tone === "amber" ? "text-amber-700" : "text-slate-500")}>{children}</span>;
+}
+
+/** Two or three choices side by side — the one picked is filled. */
+function Seg<T extends string>({ value, onChange, options, tone = "emerald" }: {
+  value: T; onChange: (v: T) => void; options: Array<{ value: T; label: ReactNode; disabled?: boolean; title?: string }>; tone?: "emerald" | "sky" | "slate";
+}) {
+  const on = { emerald: "bg-emerald-600 text-white", sky: "bg-sky-600 text-white", slate: "bg-slate-700 text-white" }[tone];
+  return (
+    <div className="flex overflow-hidden rounded-lg border border-slate-200 text-xs font-bold">
+      {options.map((o) => (
+        <button key={o.value} type="button" disabled={o.disabled} title={o.title} onClick={() => onChange(o.value)}
+          className={cn("flex-1 px-2 py-2 disabled:opacity-40", value === o.value ? on : "bg-white text-slate-600 hover:bg-slate-50")}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A one-line result under the figures: what the line comes to. */
+function Summary({ children }: { children: ReactNode }) {
+  return <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">{children}</div>;
+}
+
+type PickItem = { key: string; title: string; sub?: string; right?: string; search: string; walkIn?: boolean };
+
+/** Type a name, code or mobile; Enter takes the first match. */
+function Picker({ label, placeholder, items, value, onChange, autoFocus, empty }: {
+  label: string; placeholder: string; items: PickItem[]; value: string; onChange: (key: string) => void; autoFocus?: boolean; empty?: string;
+}) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const picked = items.find((i) => i.key === value) ?? null;
+  const list = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    const l = !s ? items : items.filter((i) => i.search.toLowerCase().includes(s));
+    return [...l.filter((i) => i.walkIn), ...l.filter((i) => !i.walkIn)].slice(0, 8);
+  }, [items, q]);
+  return (
+    <label className="relative block">
+      <Label>{label}</Label>
+      <input value={picked ? picked.title : q} autoComplete="off" autoFocus={autoFocus} placeholder={placeholder}
+        onChange={(e) => { onChange(""); setQ(e.target.value); setOpen(true); }}
+        onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 120)}
+        onKeyDown={(e) => { if (e.key === "Enter" && !picked && list[0]) { e.preventDefault(); onChange(list[0].key); setOpen(false); } }}
+        className={cn(fieldCls, picked?.right && "pr-40")} />
+      {picked?.right && <span className="absolute right-2 top-[30px] max-w-[45%] truncate rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">{picked.right}</span>}
+      {open && !picked && (
+        <ul className="absolute z-10 mt-1 max-h-64 w-full overflow-auto rounded-lg border border-slate-200 bg-white shadow-lg">
+          {list.length === 0 && <li className="px-3 py-2 text-sm text-slate-500">{empty ?? "No match"}</li>}
+          {list.map((i) => (
+            <li key={i.key}><button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange(i.key); setOpen(false); }}
+              className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-sky-50">
+              <span className="min-w-0 truncate">{i.walkIn && <Icon name="fa-person-walking" className="mr-1 text-sky-600" />}<b>{i.title}</b> {i.sub && <span className="text-slate-400">{i.sub}</span>}</span>
+              {i.right && <span className="shrink-0 text-xs text-slate-500">{i.right}</span>}
+            </button></li>
+          ))}
+        </ul>
+      )}
+    </label>
+  );
+}
+
+/** Rupee accounts as two buttons — "₹ Cash" | "₹ Bank". */
+function RupeeAccount({ label, name, rupee, value, onChange }: { label: string; name: string; rupee: CashOpt[]; value: string; onChange: (v: string) => void }) {
+  const short = (c: CashOpt) => c.name.replace(/ — .*$/, "");
+  return (
+    <div>
+      <Label>{label}</Label>
+      <Seg value={value} onChange={onChange} options={rupee.map((c) => ({ value: c.code, label: <>₹ {short(c)}</> }))} />
+      <input type="hidden" name={name} value={value} />
+    </div>
+  );
+}
+
+/** Date, the optional extras, and the save button — the same at the foot of every line. */
+function Footer({ today, pending, disabled, button, tone, extras, hint }: {
+  today: string; pending: boolean; disabled?: boolean; button: string; tone: string; extras?: ReactNode; hint?: ReactNode;
+}) {
+  const [changeDate, setChangeDate] = useState(false);
+  const [more, setMore] = useState(false);
+  return (
+    <div className="space-y-3">
+      {hint}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="text-xs text-slate-500">
+          <Icon name="fa-calendar-day" className="mr-1" />
+          {changeDate
+            ? <input type="date" name="date" defaultValue={today} max={today} className="rounded-lg border border-slate-200 px-2 py-1 text-sm" />
+            : <><input type="hidden" name="date" value={today} />Today · <button type="button" onClick={() => setChangeDate(true)} className="text-sky-700 hover:underline">change</button></>}
+        </span>
+        {extras && <button type="button" onClick={() => setMore((m) => !m)} className="text-xs text-sky-700 hover:underline">{more ? "fewer details" : "more details"}</button>}
+        <button type="submit" disabled={pending || disabled}
+          className={cn("ml-auto flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50", tone)}>
+          <Icon name={pending ? "fa-spinner fa-spin" : "fa-check"} />{button}
+          <kbd className="rounded border border-white/40 px-1 text-[10px] font-normal">↵</kbd>
+        </button>
+      </div>
+      {extras && <div className={cn("grid gap-3 sm:grid-cols-2", !more && "hidden")}>{extras}</div>}
+    </div>
+  );
+}
+
+const Extra = ({ name, placeholder }: { name: string; placeholder: string }) => <input name={name} placeholder={placeholder} className={fieldCls} />;
+
+/** Tell the page once a line is saved (it shows the message and gives a fresh, empty line),
+ *  or refused (the last line's green message goes, so it is never read as this one's). */
+function useSaved(state: ActionState, p: { onSaved: (m: string) => void; onFailed: () => void }) {
+  const seen = useRef(state);
+  const { onSaved, onFailed } = p;
+  useEffect(() => {
+    if (state !== seen.current) { if (state.ok) onSaved(state.message ?? "Saved"); else if (state.error) onFailed(); }
+    seen.current = state;
+  }, [state, onSaved, onFailed]);
+}
+
+const Err = ({ state }: { state: ActionState }) => state.error ? <Note tone="rose" icon="fa-circle-exclamation"><span className="whitespace-pre-line">{state.error}</span></Note> : null;
+
+const partyItem = (c: PartyOpt, right?: string): PickItem => c.walk_in
+  ? { key: c.id, title: "Walk-in", sub: "no account · settles on the spot", search: "walk-in walkin traveller", walkIn: true }
+  : { key: c.id, title: c.full_name, sub: `${c.party_code}${c.phone ? ` · ${c.phone}` : ""}`, right, search: `${c.full_name} ${c.party_code} ${c.phone ?? ""}` };
+
+/* ---------------------------------------------------------------------------------------------
+ * The page: seven buttons in three groups, one line under them
+ * ------------------------------------------------------------------------------------------- */
+
+const GROUPS: Array<{ title: string; items: Array<{ k: LineKind; label: string; icon: string; sub: string; on: string }> }> = [
+  { title: "Trade", items: [
+    { k: "buy", label: "Buy", icon: "fa-plus", sub: "take currency, give ₹", on: "bg-emerald-600" },
+    { k: "sell", label: "Sell", icon: "fa-minus", sub: "give currency, take ₹", on: "bg-amber-600" },
+  ] },
+  { title: "Settle what is pending", items: [
+    { k: "receive", label: "Receive ₹", icon: "fa-inbox", sub: "a client pays", on: "bg-teal-600" },
+    { k: "handover", label: "Hand over", icon: "fa-money-bill-transfer", sub: "give a client currency", on: "bg-orange-600" },
+    { k: "pay", label: "Pay depositor", icon: "fa-up-long", sub: "₹ to a depositor", on: "bg-indigo-600" },
+  ] },
+  { title: "Rupees only", items: [
+    { k: "expense", label: "Expense", icon: "fa-receipt", sub: "₹ out, with a reason", on: "bg-violet-600" },
+    { k: "transfer", label: "Cash⇄Bank", icon: "fa-right-left", sub: "drawer ⇄ bank", on: "bg-sky-600" },
+  ] },
+];
+
 export function EntryForm(p: Props) {
   const router = useRouter();
-  const [kind, setKind] = useState<LineKind>(p.mode === "sell" && !p.canSell ? "buy" : p.mode);
-  const [saleState, onSale, salePending] = useFormAction<ActionState>(postSaleAction, {});
-  const [buyState, onBuy, buyPending] = useFormAction<ActionState>(postPurchaseAction, {});
-  const [expState, onExpense, expPending] = useFormAction<ActionState>(postExpenseAction, {});
-  const [trState, onTransfer, trPending] = useFormAction<ActionState>(postTransferAction, {});
-  const state = kind === "sell" ? saleState : kind === "buy" ? buyState : kind === "expense" ? expState : trState;
-  const pending = salePending || buyPending || expPending || trPending;
-  const onSubmit = kind === "sell" ? onSale : kind === "buy" ? onBuy : kind === "expense" ? onExpense : onTransfer;
+  const allowed = (k: LineKind) => (k === "sell" ? p.canSell : k === "buy" ? true : p.canCreate);
+  const [kind, setKind] = useState<LineKind>(allowed(p.mode) ? p.mode : "buy");
+  const [fresh, setFresh] = useState(0);              // a new key = a new, empty line
+  const [flash, setFlash] = useState<string | null>(null);
+  const [preselect, setPreselect] = useState(p.preselect);
 
-  // party
-  const [q, setQ] = useState("");
-  const [party, setParty] = useState<PartyOpt | null>(() => (p.walkInFirst && p.mode === "sell" && p.canSell ? p.parties.find((x) => x.walk_in) ?? null : null));
-  const [open, setOpen] = useState(false);
-  const partyRef = useRef<HTMLInputElement>(null);
-  const amountRef = useRef<HTMLInputElement>(null);
-  const sell = kind === "sell", buy = kind === "buy";
-  const walkIn = p.parties.find((x) => x.walk_in) ?? null;
-  const candidates = useMemo(() => {
-    const pool = p.parties.filter((x) => (sell ? x.is_client : x.is_depositor));
-    const s = q.trim().toLowerCase();
-    const list = !s ? pool : pool.filter((x) => x.full_name.toLowerCase().includes(s) || x.party_code.toLowerCase().includes(s) || (x.phone ?? "").includes(s) || (x.walk_in && "walk-in walkin traveller".includes(s)));
-    // the walk-in always sits first
-    return [...list.filter((x) => x.walk_in), ...list.filter((x) => !x.walk_in)].slice(0, 8);
-  }, [p.parties, q, sell]);
+  const switchKind = (k: LineKind) => { if (!allowed(k)) return; setKind(k); setFlash(null); setPreselect(undefined); setFresh((n) => n + 1); };
+  const onSaved = useMemo(() => (m: string) => { setFlash(m); setPreselect(undefined); setFresh((n) => n + 1); router.refresh(); }, [router]);
+  const onFailed = useMemo(() => () => setFlash(null), []);
+  const shared: Shared = { ...p, preselect, walkInFirst: p.walkInFirst && fresh === 0, onSaved, onFailed };
 
-  // figures
-  const rupeeAccounts = p.cash.filter((c) => c.currency_code.trim() === p.base);
+  return (
+    <div className="space-y-4" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setFlash(null); setPreselect(undefined); setFresh((n) => n + 1); } }}>
+      <div className="grid gap-3 md:grid-cols-[2fr_3fr_2fr]">
+        {GROUPS.map((g) => (
+          <div key={g.title}>
+            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{g.title}</div>
+            <div className="flex overflow-hidden rounded-xl border border-slate-200 text-center text-sm font-bold">
+              {g.items.map((t) => (
+                <button key={t.k} type="button" onClick={() => switchKind(t.k)} disabled={!allowed(t.k)}
+                  className={cn("flex-1 px-1 py-2 disabled:opacity-40", kind === t.k ? `${t.on} text-white` : "bg-white text-slate-600 hover:bg-slate-50")}>
+                  <Icon name={t.icon} className="mr-1" />{t.label}
+                  <span className={cn("block text-[10px] font-normal", kind === t.k ? "text-white/80" : "text-slate-400")}>{t.sub}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {flash && <Note tone="emerald" icon="fa-circle-check">{flash}</Note>}
+
+      {kind === "buy" && <BuyLine key={`buy${fresh}`} {...shared} />}
+      {kind === "sell" && <SellLine key={`sell${fresh}`} {...shared} />}
+      {kind === "receive" && <ReceiveLine key={`rec${fresh}`} {...shared} />}
+      {kind === "handover" && <HandOverLine key={`ho${fresh}`} {...shared} />}
+      {kind === "pay" && <PayLine key={`pay${fresh}`} {...shared} />}
+      {kind === "expense" && <ExpenseLine key={`exp${fresh}`} {...shared} />}
+      {kind === "transfer" && <TransferLine key={`tr${fresh}`} {...shared} />}
+
+      <p className="hidden text-right text-xs text-slate-400 sm:block">
+        <kbd className="rounded border px-1">Tab</kbd> next · <kbd className="rounded border px-1">Enter</kbd> saves · <kbd className="rounded border px-1">Esc</kbd> clears · no rate is ever remembered
+      </p>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Buy — a depositor hands over currency
+ * ------------------------------------------------------------------------------------------- */
+
+function BuyLine(p: Shared) {
+  const [state, onSubmit, pending] = useFormAction<ActionState>(postPurchaseAction, {});
+  useSaved(state, p);
+  const rupee = p.cash.filter((c) => c.currency_code.trim() === p.base);
+  const depositors = p.parties.filter((x) => x.is_depositor);
+  const [partyId, setPartyId] = useState(p.preselect && depositors.some((x) => x.id === p.preselect) ? p.preselect : "");
+  const party = depositors.find((x) => x.id === partyId) ?? null;
   const [currency, setCurrency] = useState(p.primary);
   const [amount, setAmount] = useState("");
   const [rate, setRate] = useState("");
+  const [byTotal, setByTotal] = useState(false);
   const [total, setTotal] = useState("");
-  const [src, setSrc] = useState("");
-  const [fundFrom, setFundFrom] = useState<"own" | "primary" | null>(null);   // null = the rule
   const [keep, setKeep] = useState(true);
   const [toPrimary, setToPrimary] = useState("");
-  const [handOver, setHandOver] = useState(true);
-  const [settleNow, setSettleNow] = useState(true);   // ₹ received now (sell) / paid the depositor now (buy)
+  const [paid, setPaid] = useState<"now" | "later">("now");
   const [payRate, setPayRate] = useState("");
-  const [paidBy, setPaidBy] = useState(rupeeAccounts[0]?.code ?? `CASH-${p.base}`);
-  const [expenseHead, setExpenseHead] = useState(p.expenseHeads[0]?.code ?? "");
-  const [direction, setDirection] = useState<"toBank" | "toCash">("toBank");
-  const [more, setMore] = useState(false);
-  const [note, setNote] = useState("");
+  const [from, setFrom] = useState(rupee[0]?.code ?? `CASH-${p.base}`);
 
-  const amt = num(amount), rt = num(rate);
-  const billed = amt && rt ? Math.round(amt * rt * 100) / 100 : 0;
+  const foreign = currency !== p.primary;
+  const changing = foreign && !keep;
+  const amt = num(amount);
+  const held = changing ? amt * num(toPrimary) : amt;          // what the desk ends up holding
+  const heldCur = changing ? p.primary : currency;
+  const rt = byTotal ? (held ? num(total) / held : 0) : num(rate);
+  const rateStr = byTotal ? (rt ? String(Math.round(rt * 1e6) / 1e6) : "") : rate;
+  const worth = r2(held * rt);
+  const paidNow = paid === "now" || !!party?.walk_in;
+  const payRt = payRate === "" ? rt : num(payRate);
 
-  // how a sale is funded: from that currency's own stock when there is any (or it is the dealing
-  // currency), otherwise by spending the dealing currency — the same rule the server applies
-  const ownStock = useMemo(() => p.deposits.filter((d) => d.currency_code === currency).reduce((a, d) => a + Number(d.fx_unallocated), 0), [p.deposits, currency]);
-  const primaryStock = useMemo(() => p.deposits.filter((d) => d.currency_code === p.primary).reduce((a, d) => a + Number(d.fx_unallocated), 0), [p.deposits, p.primary]);
+  return (
+    <form onSubmit={onSubmit} className="space-y-3">
+      <Err state={state} />
+      <div className="grid grid-cols-3 gap-3 lg:grid-cols-[1.6fr_.8fr_.9fr_1fr]">
+        <div className="col-span-3 lg:col-span-1"><Picker label="Depositor — name, code, mobile or walk-in" placeholder="Aarti… or walk-in" autoFocus value={partyId}
+          onChange={(k) => { setPartyId(k); if (depositors.find((x) => x.id === k)?.walk_in) setPaid("now"); }}
+          items={depositors.map((c) => partyItem(c, Number(c.owed_fx) ? `owed ${formatQty(c.owed_fx)}` : undefined))} /></div>
+        <label className="block"><Label>Currency</Label>
+          <select name="currency" value={currency} onChange={(e) => setCurrency(e.target.value)} className={fieldCls}>
+            {p.currencies.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select></label>
+        <label className="block"><Label>Units</Label>
+          <input name="fxAmount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="100" required className={cn(fieldCls, numCls)} /></label>
+        {byTotal
+          ? <label className="block"><Label>Worth ₹ — total</Label>
+              <input inputMode="decimal" value={total} onChange={(e) => setTotal(e.target.value)} placeholder="8600" required className={cn(rateCls, numCls)} /></label>
+          : <label className="block"><Label tone="amber">₹ per 1 {heldCur}</Label>
+              <input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="today's rate" required className={cn(rateCls, numCls)} /></label>}
+      </div>
+      <input type="hidden" name="depositorId" value={partyId} />
+      <input type="hidden" name="rate" value={rateStr} />
+
+      {foreign && (
+        <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr]">
+          <div><Label>Keep the {currency}, or change it into {p.primary}?</Label>
+            <Seg value={keep ? "keep" : "change"} onChange={(v) => setKeep(v === "keep")}
+              options={[{ value: "keep", label: `Keep ${currency}` }, { value: "change", label: `Change into ${p.primary}` }]} /></div>
+          {changing && <label className="block"><Label>1 {currency} = ? {p.primary}</Label>
+            <input name="toPrimaryRate" inputMode="decimal" value={toPrimary} onChange={(e) => setToPrimary(e.target.value)} placeholder="1.08" required className={cn(fieldCls, numCls)} /></label>}
+          <input type="hidden" name="keep" value={keep ? "on" : ""} />
+        </div>
+      )}
+
+      <Summary>
+        {worth > 0
+          ? <>{changing && <>{formatQty(held)} {p.primary} · </>}Worth <b>{formatINR(worth)}</b>{byTotal && rt > 0 && <> · ₹{formatRate(rt)} per {heldCur}</>}</>
+          : <span className="text-slate-500">Type units and {byTotal ? "the total" : "the rate"} — the rupee value shows here.</span>}
+        <button type="button" onClick={() => { setByTotal((b) => !b); setTotal(""); setRate(""); }} className="ml-3 text-xs text-sky-700 hover:underline">
+          {byTotal ? "type the rate instead" : "type the total instead"}</button>
+      </Summary>
+
+      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr]">
+        <div><Label>Depositor paid</Label>
+          <Seg value={paidNow ? "now" : "later"} onChange={setPaid} tone={paidNow ? "emerald" : "slate"}
+            options={[{ value: "now", label: "now" }, { value: "later", label: "later", disabled: !!party?.walk_in, title: party?.walk_in ? "A walk-in always settles now" : "Waits on Home's to-do" }]} /></div>
+        {paidNow && <RupeeAccount label="₹ paid from" name="paidBy" rupee={rupee} value={from} onChange={setFrom} />}
+        {paidNow && <label className="block"><Label tone="amber">Rate paid — ₹ per 1 {heldCur}</Label>
+          <input name="payRate" inputMode="decimal" value={payRate === "" ? rateStr : payRate} onChange={(e) => setPayRate(e.target.value)} placeholder="same as above" required className={cn(rateCls, numCls)} />
+          {held > 0 && payRt > 0 && <span className="mt-1 block text-xs text-slate-500">₹ out now: <b>{formatINR(r2(held * payRt))}</b></span>}</label>}
+        <input type="hidden" name="payNow" value={paidNow ? "on" : ""} />
+      </div>
+
+      <Footer today={p.today} pending={pending} disabled={!partyId} button="Add the purchase" tone="bg-emerald-600 hover:bg-emerald-700"
+        hint={!paidNow && <p className="text-xs text-slate-500"><Icon name="fa-clock" className="mr-1" />Nothing is paid today — it waits on Home under <b>Pay</b>; Cash or Bank is chosen when you pay.</p>}
+        extras={<><Extra name="narration" placeholder="Remark — brought from Dubai" /><Extra name="referenceNo" placeholder="Reference no. — SWIFT / NEFT / memo" /><Extra name="rateJustification" placeholder="Why this rate — for the auditor" /></>} />
+    </form>
+  );
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Sell — a client takes currency
+ * ------------------------------------------------------------------------------------------- */
+
+function SellLine(p: Shared) {
+  const [state, onSubmit, pending] = useFormAction<ActionState>(postSaleAction, {});
+  useSaved(state, p);
+  const rupee = p.cash.filter((c) => c.currency_code.trim() === p.base);
+  const clients = p.parties.filter((x) => x.is_client);
+  const firstParty = p.walkInFirst ? clients.find((x) => x.walk_in)?.id : p.preselect && clients.some((x) => x.id === p.preselect) ? p.preselect : "";
+  const [partyId, setPartyId] = useState(firstParty ?? "");
+  const party = clients.find((x) => x.id === partyId) ?? null;
+  const [currency, setCurrency] = useState(p.primary);
+  const [amount, setAmount] = useState("");
+  const [rate, setRate] = useState("");
+  const [byTotal, setByTotal] = useState(false);
+  const [total, setTotal] = useState("");
+  const [fundFrom, setFundFrom] = useState<"own" | "primary" | null>(null);
+  const [src, setSrc] = useState("");
+  const [received, setReceived] = useState<"now" | "later">("now");
+  const [into, setInto] = useState(rupee[0]?.code ?? `CASH-${p.base}`);
+  const [handed, setHanded] = useState<"now" | "later">("now");
+  const drawers = p.cash.filter((c) => c.currency_code.trim() === currency);
+  const [drawer, setDrawer] = useState("");
+
+  const amt = num(amount);
+  const rt = byTotal ? (amt ? num(total) / amt : 0) : num(rate);
+  const rateStr = byTotal ? (rt ? String(Math.round(rt * 1e6) / 1e6) : "") : rate;
+  const billed = r2(amt * rt);
+
+  // funded from that currency's own stock when there is any (or it is the dealing currency),
+  // otherwise by spending the dealing currency — the same rule the server applies
+  const stockOf = (cur: string) => p.deposits.filter((d) => d.currency_code === cur).reduce((a, d) => a + Number(d.fx_unallocated), 0);
+  const ownStock = stockOf(currency);
+  const choice = currency !== p.primary && ownStock > 0;
   const own = fundFrom ? fundFrom === "own" : (currency === p.primary || ownStock > 0);
   const srcCurrency = own ? currency : p.primary;
   const srcQty = own ? amt : num(src);
-
-  // FIFO preview: which lots the sale takes, and what they cost
   const fifo = useMemo(() => {
     let left = srcQty; const rows: Array<{ d: DepositOpt; take: number }> = []; let cost = 0;
     for (const d of p.deposits.filter((d) => d.currency_code === srcCurrency)) {
@@ -101,283 +380,288 @@ export function EntryForm(p: Props) {
       const take = Math.min(left, Number(d.fx_unallocated));
       if (take > 0) { rows.push({ d, take }); cost += take * Number(d.manual_rate); left -= take; }
     }
-    return { rows, cost: Math.round(cost * 100) / 100, short: left > 0.00005 ? left : 0 };
+    return { rows, cost: r2(cost), short: left > 0.00005 ? left : 0 };
   }, [p.deposits, srcCurrency, srcQty]);
-  const margin = billed && fifo.cost ? Math.round((billed - fifo.cost) * 100) / 100 : 0;
-
-  // rupee total ↔ rate, either way round
-  const onRate = (v: string) => { setRate(v); const r = num(v); setTotal(amt && r ? (Math.round(amt * r * 100) / 100).toFixed(2) : ""); if (buy && settleNow) setPayRate(v); };
-  const onTotal = (v: string) => { setTotal(v); const t = num(v); const r = amt && t ? (Math.round((t / amt) * 1e6) / 1e6).toString() : ""; setRate(r); if (buy && settleNow) setPayRate(r); };
-  const onAmount = (v: string) => { setAmount(v); const a = num(v); if (rt && a) setTotal((Math.round(a * rt * 100) / 100).toFixed(2)); };
-
-  const clear = () => {
-    setParty(null); setQ(""); setAmount(""); setRate(""); setTotal(""); setSrc(""); setToPrimary(""); setPayRate(""); setNote(""); setFundFrom(null);
-  };
-  const switchKind = (k: LineKind) => {
-    if (k === "sell" && !p.canSell) return;
-    if ((k === "expense" || k === "transfer") && !p.canCreate) return;
-    setKind(k); clear();
-    setCurrency(p.primary); setHandOver(true); setSettleNow(true); setKeep(true);
-    setTimeout(() => (k === "buy" || k === "sell" ? partyRef.current : amountRef.current)?.focus(), 0);
-  };
-  const pickParty = (c: PartyOpt) => {
-    setParty(c); setOpen(false);
-    if (c.walk_in) setSettleNow(true);       // a walk-in cannot owe
-  };
-
-  // after a successful save: clear, keep the line type, refresh the grid, focus the party box
-  const seen = useRef<ActionState>(state);
-  useEffect(() => {
-    if (state !== seen.current && state.ok) {
-      clear();
-      router.refresh();
-      setTimeout(() => (sell || buy ? partyRef.current : amountRef.current)?.focus(), 0);
-    }
-    seen.current = state;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, router]);
-
-  // with the walk-in already chosen the next box to fill is the amount
-  useEffect(() => { (party?.walk_in ? amountRef.current : partyRef.current)?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const cashFor = (cur: string) => p.cash.filter((c) => c.currency_code.trim() === cur);
-  const fieldCls = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-200";
-  const rateCls = "w-full rounded-lg border-2 border-amber-400 bg-amber-50 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-200 placeholder:text-amber-700/60";
-  const label = "block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1";
-  const tone = sell ? "amber" : buy ? "emerald" : kind === "expense" ? "violet" : "sky";
-  const toneBg = { amber: "bg-amber-600 hover:bg-amber-700", emerald: "bg-emerald-600 hover:bg-emerald-700", violet: "bg-violet-600 hover:bg-violet-700", sky: "bg-sky-600 hover:bg-sky-700" }[tone];
-  const paidByLabel = (code: string) => rupeeAccounts.find((c) => c.code === code)?.name.replace(/ — .*$/, "") ?? code;
-  const otherRupee = (code: string) => rupeeAccounts.find((c) => c.code !== code)?.code ?? code;
-
-  const paidByBlock = (name: string, hint: string) => (
-    <div>
-      <label className={label}>{hint}</label>
-      <div className="flex overflow-hidden rounded-lg border border-slate-200 text-xs font-bold">
-        {rupeeAccounts.map((c) => (
-          <button key={c.code} type="button" onClick={() => setPaidBy(c.code)}
-            className={cn("flex-1 px-2 py-2", paidBy === c.code ? "bg-emerald-600 text-white" : "bg-white text-slate-600 hover:bg-emerald-50")}>
-            ₹ {paidByLabel(c.code)}
-          </button>
-        ))}
-      </div>
-      <input type="hidden" name={name} value={paidBy} />
-    </div>
-  );
+  const margin = billed && fifo.cost ? r2(billed - fifo.cost) : 0;
+  const receivedNow = received === "now" || !!party?.walk_in;
 
   return (
-    <form onSubmit={onSubmit} className="space-y-3"
-      onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); switchKind(kind); } }}>
-      {/* the line type */}
-      <div className="grid grid-cols-4 overflow-hidden rounded-xl border border-slate-200 text-center text-sm font-bold">
-        {([
-          ["buy", "Buy", "fa-plus", "we take currency, give ₹", "bg-emerald-600", true],
-          ["sell", "Sell", "fa-minus", "we give currency, take ₹", "bg-amber-600", p.canSell],
-          ["expense", "Expense", "fa-receipt", "₹ out, with a reason", "bg-violet-600", p.canCreate],
-          ["transfer", "Cash⇄Bank", "fa-right-left", "₹ between drawer and bank", "bg-sky-600", p.canCreate],
-        ] as const).map(([k, t, ic, sub, bg, ok]) => (
-          <button key={k} type="button" onClick={() => switchKind(k)} disabled={!ok}
-            className={cn("py-2.5 disabled:opacity-40", kind === k ? `${bg} text-white` : "bg-white text-slate-500 hover:bg-slate-50")}>
-            <Icon name={ic} className="mr-1.5" />{t}
-            <span className={cn("block text-[10px] font-normal", kind === k ? "text-white/80" : "text-slate-400")}>{sub}</span>
-          </button>
-        ))}
+    <form onSubmit={onSubmit} className="space-y-3">
+      <Err state={state} />
+      <div className="grid grid-cols-3 gap-3 lg:grid-cols-[1.6fr_.8fr_.9fr_1fr]">
+        <div className="col-span-3 lg:col-span-1"><Picker label="Client — name, code, mobile or walk-in" placeholder="Bhumika… or walk-in" autoFocus={!firstParty} value={partyId}
+          onChange={(k) => { setPartyId(k); if (clients.find((x) => x.id === k)?.walk_in) setReceived("now"); }}
+          items={clients.map((c) => partyItem(c, Number(c.receivable_inr) ? `owes ${formatINR(c.receivable_inr, { decimals: 0 })}` : undefined))} /></div>
+        <label className="block"><Label>Currency</Label>
+          <select name="fxCurrency" value={currency} onChange={(e) => { setCurrency(e.target.value); setFundFrom(null); setDrawer(""); }} className={fieldCls}>
+            {p.currencies.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select></label>
+        <label className="block"><Label>Units</Label>
+          <input name="fxAmount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="100" required autoFocus={!!firstParty} className={cn(fieldCls, numCls)} /></label>
+        {byTotal
+          ? <label className="block"><Label>Client pays ₹ — total</Label>
+              <input inputMode="decimal" value={total} onChange={(e) => setTotal(e.target.value)} placeholder="8800" required className={cn(rateCls, numCls)} /></label>
+          : <label className="block"><Label tone="amber">₹ per 1 {currency}</Label>
+              <input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="today's rate" required className={cn(rateCls, numCls)} /></label>}
       </div>
+      <input type="hidden" name="clientId" value={partyId} />
+      <input type="hidden" name="fxToInrRate" value={rateStr} />
+      <input type="hidden" name="srcCurrency" value={srcCurrency} />
 
-      {state.error && <Note tone="rose" icon="fa-circle-exclamation">{state.error}</Note>}
-      {state.ok && state.message && <Note tone="emerald" icon="fa-circle-check">{state.message}</Note>}
-
-      {(sell || buy) && (
-        <>
-          {/* party · currency · units · rate · total */}
-          <div className="grid gap-3 lg:grid-cols-[1.6fr_.8fr_.9fr_1fr_1fr]">
-            <div className="relative">
-              <label className={label}>{sell ? "Client — name, code, mobile, or walk-in" : "Depositor — name, code, mobile, or walk-in"}</label>
-              <input ref={partyRef} value={party ? party.full_name : q} autoComplete="off" placeholder={sell ? "Bhumika… or walk-in" : "Aarti… or walk-in"}
-                onChange={(e) => { setParty(null); setQ(e.target.value); setOpen(true); }}
-                onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 120)}
-                onKeyDown={(e) => { if (e.key === "Enter" && !party && candidates[0]) { e.preventDefault(); pickParty(candidates[0]); setTimeout(() => amountRef.current?.focus(), 0); } }}
-                className={cn(fieldCls, "pr-24")} />
-              {party && (
-                <span className="absolute right-2 top-7 max-w-[45%] truncate rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
-                  {party.walk_in ? "no account · pays now" : `${party.party_code}${sell ? (Number(party.receivable_inr) ? ` · owes ${formatINR(party.receivable_inr, { decimals: 0 })}` : "") : (Number(party.owed_fx) ? ` · owed ${formatQty(party.owed_fx)}` : "")}`}
-                </span>
-              )}
-              <input type="hidden" name={sell ? "clientId" : "depositorId"} value={party?.id ?? ""} />
-              {open && !party && candidates.length > 0 && (
-                <ul className="absolute z-10 mt-1 max-h-64 w-full overflow-auto rounded-lg border border-slate-200 bg-white shadow-lg">
-                  {candidates.map((c) => (
-                    <li key={c.id}><button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pickParty(c)}
-                      className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-sky-50">
-                      <span>{c.walk_in ? <><Icon name="fa-person-walking" className="mr-1 text-sky-600" /><b>Walk-in</b> <span className="text-slate-400">no account · settles on the spot</span></> : <><b>{c.full_name}</b> <span className="text-slate-400">{c.party_code}{c.phone ? ` · ${c.phone}` : ""}</span></>}</span>
-                      <span className="text-xs text-slate-500">{c.walk_in ? "" : sell ? (Number(c.receivable_inr) ? `owes ${formatINR(c.receivable_inr, { decimals: 0 })}` : "") : (Number(c.owed_fx) ? `owed ${formatQty(c.owed_fx)}` : "")}</span>
-                    </button></li>
-                  ))}
-                </ul>
-              )}
-            </div>
-            <div>
-              <label className={label}>Currency</label>
-              <select name={sell ? "fxCurrency" : "currency"} value={currency} onChange={(e) => { setCurrency(e.target.value); setFundFrom(null); }} className={fieldCls}>
-                {p.currencies.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className={label}>Units</label>
-              <input ref={amountRef} name="fxAmount" inputMode="decimal" value={amount} onChange={(e) => onAmount(e.target.value)} placeholder="100" required className={cn(fieldCls, "text-right tabular-nums")} />
-            </div>
-            <div>
-              <label className={cn(label, "text-amber-700")}>₹ per 1 {buy && !keep && currency !== p.primary ? p.primary : currency}</label>
-              <input name={sell ? "fxToInrRate" : "rate"} inputMode="decimal" value={rate} onChange={(e) => onRate(e.target.value)} placeholder="type today's rate" required className={cn(rateCls, "text-right tabular-nums")} />
-            </div>
-            <div>
-              <label className={label}>{sell ? "Client pays ₹" : "Worth ₹"}</label>
-              <input inputMode="decimal" value={total} onChange={(e) => onTotal(e.target.value)} placeholder="—" disabled={buy && !keep && currency !== p.primary}
-                className={cn(fieldCls, "text-right tabular-nums", buy && !keep && currency !== p.primary && "bg-slate-50 text-slate-400")} />
-            </div>
-          </div>
-
-          {/* buy: keep it, or change it into the dealing currency */}
-          {buy && currency !== p.primary && (
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs">
-              <label className="flex items-center gap-2"><input type="radio" name="keepChoice" checked={keep} onChange={() => setKeep(true)} className="accent-emerald-600" /><b>Keep the {currency}</b> — it goes into the {currency} drawer; the depositor is owed {currency}</label>
-              <label className="flex items-center gap-2"><input type="radio" name="keepChoice" checked={!keep} onChange={() => setKeep(false)} className="accent-emerald-600" />Change it into {p.primary} at</label>
-              {!keep && <input name="toPrimaryRate" inputMode="decimal" value={toPrimary} onChange={(e) => setToPrimary(e.target.value)} placeholder={`1 ${currency} = ? ${p.primary}`} required className={cn(fieldCls, "w-40 text-right tabular-nums")} />}
-              {!keep && amt && num(toPrimary) ? <span className="text-slate-600">= <b>{formatQty(amt * num(toPrimary))} {p.primary}</b>{rt ? `, worth ${formatINR(amt * num(toPrimary) * rt)}` : ""}</span> : null}
-              <input type="hidden" name="keep" value={keep ? "on" : ""} />
-            </div>
-          )}
-
-          {/* sell: where the currency comes from, and the margin */}
-          {sell && (
-            <div className="rounded-xl border border-dashed border-sky-200 bg-sky-50/60 p-3 text-sm">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="flex overflow-hidden rounded-lg border border-sky-200 text-xs font-bold">
-                  <button type="button" onClick={() => setFundFrom("own")} disabled={currency !== p.primary && ownStock <= 0}
-                    className={cn("px-3 py-1.5 disabled:opacity-40", own ? "bg-sky-600 text-white" : "bg-white text-slate-600")}>from {currency} stock{currency !== p.primary ? ` (${formatQty(ownStock)})` : ""}</button>
-                  {currency !== p.primary && (
-                    <button type="button" onClick={() => setFundFrom("primary")} className={cn("px-3 py-1.5", !own ? "bg-sky-600 text-white" : "bg-white text-slate-600")}>buy it with {p.primary}</button>
-                  )}
-                </div>
-                <input type="hidden" name="srcCurrency" value={srcCurrency} />
-                {!own && (
-                  <div className="flex items-center gap-2">
-                    <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">{p.primary} it costs us</label>
-                    <input name="srcAmount" inputMode="decimal" value={src} onChange={(e) => setSrc(e.target.value)} placeholder="28.28" required className={cn(fieldCls, "w-32 text-right tabular-nums")} />
-                  </div>
-                )}
-                <div className="min-w-0 flex-1 text-xs text-slate-600">
-                  {srcQty > 0 ? (
-                    fifo.short > 0
-                      ? <span className="text-rose-700"><Icon name="fa-triangle-exclamation" className="mr-1" />Only <b>{formatQty(own ? ownStock : primaryStock)} {srcCurrency}</b> in stock — short by {formatQty(fifo.short)}. Buy first.</span>
-                      : <>Oldest lot first — {fifo.rows.map((r) => `${formatQty(r.take)} from ${r.d.depositor_name} @ ${formatRate(r.d.manual_rate)}`).join(", ")} · cost <b>{formatINR(fifo.cost)}</b>
-                          {billed ? <> · <b className={margin < 0 ? "text-rose-700" : "text-emerald-700"}>{margin < 0 ? "loss" : "margin"} {formatINR(Math.abs(margin))}</b>{margin < 0 && " — recorded, not blocked"}</> : " · type the rate to see the margin"}</>
-                  ) : <span className="text-slate-500">{own ? `Sold from the ${currency} drawer, oldest lot first — the margin appears once units and rate are typed.` : `Type how many ${p.primary} this sale uses. ${formatQty(primaryStock)} ${p.primary} unspent.`}</span>}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* settled now · paid by · handed over */}
-          <div className="grid gap-3 lg:grid-cols-[1fr_1fr_1.2fr]">
-            {paidByBlock("paidBy", sell ? "₹ comes into" : "₹ goes out of")}
-            <div>
-              <label className={label}>{sell ? "₹ received" : "Depositor paid"}</label>
-              <div className="flex overflow-hidden rounded-lg border border-slate-200 text-xs font-bold">
-                <button type="button" onClick={() => setSettleNow(true)} className={cn("flex-1 px-2 py-2", settleNow ? "bg-emerald-600 text-white" : "bg-white text-slate-600 hover:bg-emerald-50")}>now</button>
-                <button type="button" onClick={() => setSettleNow(false)} disabled={!!party?.walk_in} title={party?.walk_in ? "A walk-in always pays now" : ""}
-                  className={cn("flex-1 px-2 py-2 disabled:opacity-40", !settleNow ? "bg-slate-700 text-white" : "bg-white text-slate-600 hover:bg-slate-50")}>later — on Home&rsquo;s to-do</button>
-              </div>
-              <input type="hidden" name={sell ? "collect" : "payNow"} value={settleNow ? "on" : ""} />
-            </div>
-            {sell ? (
-              <label className={cn("flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2 text-xs", handOver ? "border-emerald-300 bg-emerald-50" : "border-slate-200 bg-white")}>
-                <input type="checkbox" name="handOver" checked={handOver} onChange={(e) => setHandOver(e.target.checked)} className="mt-0.5 h-4 w-4 accent-emerald-600" />
-                <span><b>{currency} handed over now</b><br /><span className="text-slate-500">{amt ? `${formatQty(amt)} ${currency}` : currency} out of{" "}
-                  {cashFor(currency).length > 1 ? <select name="handOverAccount" className="rounded border border-slate-200 bg-white px-1 py-0.5 text-xs">{cashFor(currency).map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</select> : (cashFor(currency)[0]?.name ?? `Cash/Bank — ${currency}`)}{!handOver && " — waits on Home under Hand over"}</span></span>
-              </label>
-            ) : (
-              <div className={cn(!settleNow && "opacity-50")}>
-                <label className={cn(label, "text-amber-700")}>Rate paid — ₹ per 1 {keep || currency === p.primary ? currency : p.primary}</label>
-                <div className="flex items-center gap-2">
-                  <input name="payRate" inputMode="decimal" value={payRate} onChange={(e) => setPayRate(e.target.value)} disabled={!settleNow} placeholder="same as the line" required={settleNow} className={cn(rateCls, "text-right tabular-nums")} />
-                  <span className="whitespace-nowrap text-xs text-slate-600">{settleNow && amt && num(payRate) ? <>out <b>{formatINR((keep || currency === p.primary ? amt : amt * num(toPrimary)) * num(payRate))}</b></> : settleNow ? "rupees out" : "not paid today"}</span>
-                </div>
-              </div>
-            )}
-          </div>
-        </>
-      )}
-
-      {kind === "expense" && (
-        <div className="grid gap-3 lg:grid-cols-[1.4fr_1fr_1fr_1.6fr]">
-          <div>
-            <label className={label}>What for</label>
-            <select name="accountCode" value={expenseHead} onChange={(e) => setExpenseHead(e.target.value)} className={fieldCls}>
-              {p.expenseHeads.map((h) => <option key={h.code} value={h.code}>{h.name}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className={label}>Amount ₹</label>
-            <input ref={amountRef} name="inrAmount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="50" required className={cn(fieldCls, "text-right tabular-nums")} />
-          </div>
-          {paidByBlock("paidFrom", "Paid from")}
-          <div>
-            <label className={label}>Remark</label>
-            <input name="narration" value={note} onChange={(e) => setNote(e.target.value)} placeholder="staff tea · October rent" className={fieldCls} />
-          </div>
+      {(choice || !own) && (
+        <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr]">
+          {choice
+            ? <div><Label>Where the {currency} comes from</Label>
+                <Seg value={own ? "own" : "primary"} onChange={setFundFrom} tone="sky"
+                  options={[{ value: "own", label: `${currency} in stock (${formatQty(ownStock)})` }, { value: "primary", label: `Buy it with ${p.primary}` }]} /></div>
+            : <p className="self-end text-xs text-slate-500">No {currency} in stock — this sale spends {p.primary}.</p>}
+          {!own && <label className="block"><Label>{p.primary} it costs us</Label>
+            <input name="srcAmount" inputMode="decimal" value={src} onChange={(e) => setSrc(e.target.value)} placeholder="28.28" required className={cn(fieldCls, numCls)} /></label>}
         </div>
       )}
 
-      {kind === "transfer" && rupeeAccounts.length >= 2 && (
-        <div className="grid gap-3 lg:grid-cols-[1.6fr_1fr_1.6fr]">
-          <div>
-            <label className={label}>Direction</label>
-            <div className="flex overflow-hidden rounded-lg border border-slate-200 text-xs font-bold">
-              <button type="button" onClick={() => setDirection("toBank")} className={cn("flex-1 px-2 py-2", direction === "toBank" ? "bg-sky-600 text-white" : "bg-white text-slate-600")}>{paidByLabel(rupeeAccounts[0].code)} → {paidByLabel(otherRupee(rupeeAccounts[0].code))}</button>
-              <button type="button" onClick={() => setDirection("toCash")} className={cn("flex-1 px-2 py-2", direction === "toCash" ? "bg-sky-600 text-white" : "bg-white text-slate-600")}>{paidByLabel(otherRupee(rupeeAccounts[0].code))} → {paidByLabel(rupeeAccounts[0].code)}</button>
-            </div>
-            <input type="hidden" name="from" value={direction === "toBank" ? rupeeAccounts[0].code : otherRupee(rupeeAccounts[0].code)} />
-            <input type="hidden" name="to" value={direction === "toBank" ? otherRupee(rupeeAccounts[0].code) : rupeeAccounts[0].code} />
-          </div>
-          <div>
-            <label className={label}>Amount ₹</label>
-            <input ref={amountRef} name="inrAmount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="2000" required className={cn(fieldCls, "text-right tabular-nums")} />
-          </div>
-          <div>
-            <label className={label}>Remark</label>
-            <input name="narration" value={note} onChange={(e) => setNote(e.target.value)} placeholder="drawer to bank" className={fieldCls} />
-          </div>
-        </div>
-      )}
-      {kind === "transfer" && rupeeAccounts.length < 2 && <Note tone="amber">This company has one rupee account. Add a bank account under Ledger → Chart of accounts to move money between them.</Note>}
+      <Summary>
+        {billed > 0
+          ? <>Client pays <b>{formatINR(billed)}</b>
+              {srcQty > 0 && (fifo.short > 0
+                ? <span className="ml-2 text-rose-700"><Icon name="fa-triangle-exclamation" className="mr-1" />Only {formatQty(stockOf(srcCurrency))} {srcCurrency} in stock — buy first.</span>
+                : <> · cost {formatINR(fifo.cost)} · <b className={margin < 0 ? "text-rose-700" : "text-emerald-700"}>{margin < 0 ? "loss" : "margin"} {formatINR(Math.abs(margin))}</b>
+                    <span className="block text-xs text-slate-500">Oldest lot first — {fifo.rows.map((r) => `${formatQty(r.take)} from ${r.d.depositor_name} @ ${formatRate(r.d.manual_rate)}`).join(", ")}</span></>)}</>
+          : <span className="text-slate-500">Type units and {byTotal ? "the total" : "the rate"} — the bill and the margin show here.</span>}
+        <button type="button" onClick={() => { setByTotal((b) => !b); setTotal(""); setRate(""); }} className="ml-3 text-xs text-sky-700 hover:underline">
+          {byTotal ? "type the rate instead" : "type the total instead"}</button>
+      </Summary>
 
-      {/* date · remark · more · save */}
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="text-xs text-slate-500">Date<br /><input type="date" name="date" defaultValue={p.today} className="rounded-lg border border-slate-200 px-2 py-2 text-sm" /></label>
-        {(sell || buy) && (
-          <div className="min-w-[12rem] flex-1">
-            <label className={label}>Remark (optional)</label>
-            <input name="narration" value={note} onChange={(e) => setNote(e.target.value)} placeholder={sell ? "tourist visa · Dubai trip" : "brought from Dubai"} className={fieldCls} />
-          </div>
-        )}
-        <button type="submit" disabled={pending || ((sell || buy) && (!party || (sell && fifo.short > 0)))}
-          className={cn("flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50", toneBg)}>
-          <Icon name={pending ? "fa-spinner fa-spin" : "fa-check"} />
-          {sell ? "Add the sale" : buy ? "Add the purchase" : kind === "expense" ? "Add the expense" : "Move the rupees"} <kbd className="rounded border border-white/40 px-1 text-[10px] font-normal">↵</kbd>
-        </button>
-      </div>
-      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
-        <button type="button" onClick={() => setMore((m) => !m)} className="text-sky-700 hover:underline">{more ? "fewer details" : "more details"} (reference no., why this rate)</button>
-        <span className="ml-auto hidden sm:inline"><kbd className="rounded border px-1">Tab</kbd> next · <kbd className="rounded border px-1">Enter</kbd> saves · <kbd className="rounded border px-1">Esc</kbd> clears · no rate is ever remembered</span>
-      </div>
-      {more && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <input name="referenceNo" placeholder="Reference no. (SWIFT / NEFT / memo)" className={fieldCls} />
-          {(sell || buy) && <input name="rateJustification" placeholder="Why this rate — for the auditor" className={fieldCls} />}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div><Label>₹ received</Label>
+          <Seg value={receivedNow ? "now" : "later"} onChange={setReceived} tone={receivedNow ? "emerald" : "slate"}
+            options={[{ value: "now", label: "now" }, { value: "later", label: "later", disabled: !!party?.walk_in, title: party?.walk_in ? "A walk-in always pays now" : "Waits on Home's to-do" }]} /></div>
+        {receivedNow && <RupeeAccount label="₹ comes into" name="paidBy" rupee={rupee} value={into} onChange={setInto} />}
+        <div><Label>{currency} handed over</Label>
+          <Seg value={handed} onChange={setHanded} tone={handed === "now" ? "emerald" : "slate"}
+            options={[{ value: "now", label: "now" }, { value: "later", label: "later", title: "Waits on Home's to-do" }]} />
+          {handed === "now" && drawers.length > 1 && (
+            <select name="handOverAccount" value={drawer || drawers[0].code} onChange={(e) => setDrawer(e.target.value)} className={cn(fieldCls, "mt-2 py-1.5 text-xs")}>
+              {drawers.map((c) => <option key={c.code} value={c.code}>out of {c.name}</option>)}
+            </select>)}
         </div>
+        <input type="hidden" name="collect" value={receivedNow ? "on" : ""} />
+        <input type="hidden" name="handOver" value={handed === "now" ? "on" : ""} />
+      </div>
+
+      <Footer today={p.today} pending={pending} disabled={!partyId || (srcQty > 0 && fifo.short > 0)} button="Add the sale" tone="bg-amber-600 hover:bg-amber-700"
+        extras={<><Extra name="narration" placeholder="Remark — tourist visa · Dubai trip" /><Extra name="referenceNo" placeholder="Reference no." /><Extra name="rateJustification" placeholder="Why this rate — for the auditor" /></>} />
+    </form>
+  );
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Receive ₹ — a client pays what a sale billed
+ * ------------------------------------------------------------------------------------------- */
+
+function ReceiveLine(p: Shared) {
+  const [state, onSubmit, pending] = useFormAction<ActionState>(postReceiveAction, {});
+  useSaved(state, p);
+  const rupee = p.cash.filter((c) => c.currency_code.trim() === p.base);
+  const clients = p.parties.filter((x) => x.is_client && !x.walk_in)
+    .sort((a, b) => Number(b.receivable_inr) - Number(a.receivable_inr));
+  const [partyId, setPartyId] = useState(p.preselect && clients.some((x) => x.id === p.preselect) ? p.preselect : "");
+  const party = clients.find((x) => x.id === partyId) ?? null;
+  const [amount, setAmount] = useState("");
+  const [into, setInto] = useState(rupee[0]?.code ?? `CASH-${p.base}`);
+  const [advance, setAdvance] = useState(false);
+  const owed = Math.max(Number(party?.receivable_inr ?? 0), 0);
+  const taking = num(amount);
+  const extra = r2(Math.max(taking - owed, 0));
+
+  return (
+    <form onSubmit={onSubmit} className="space-y-3">
+      <Err state={state} />
+      <div className="grid gap-3 lg:grid-cols-[1.6fr_1fr_1fr]">
+        <Picker label="Client who is paying" placeholder="Name, code or mobile" autoFocus={!partyId} value={partyId} onChange={(k) => { setPartyId(k); setAmount(""); }}
+          empty="No client found" items={clients.map((c) => partyItem(c, Number(c.receivable_inr) > 0 ? `owes ${formatINR(c.receivable_inr, { decimals: 0 })}` : "owes nothing"))} />
+        <label className="block"><Label>Amount ₹</Label>
+          <div className="relative">
+            <input name="inrAmount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" required autoFocus={!!partyId} className={cn(fieldCls, numCls, owed > 0 && "pr-20")} />
+            {owed > 0 && <button type="button" onClick={() => setAmount(owed.toFixed(2))} className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-semibold text-sky-700 hover:underline">All of it</button>}
+          </div></label>
+        <RupeeAccount label="₹ comes into" name="accountCode" rupee={rupee} value={into} onChange={setInto} />
+      </div>
+      <input type="hidden" name="clientId" value={partyId} />
+
+      {party && <Summary>Owes <b>{formatINR(owed)}</b>{taking > 0 && <> → after this {extra > 0 ? <b className="text-amber-700">{formatINR(extra)} paid in advance</b> : <b>{formatINR(r2(owed - taking))}</b>}</>}</Summary>}
+
+      {extra > 0 && (
+        <label className={cn("flex items-start gap-3 rounded-xl border px-4 py-3 text-sm", advance ? "border-amber-200 bg-amber-50" : "border-rose-200 bg-rose-50")}>
+          <input type="checkbox" name="allowAdvance" checked={advance} onChange={(e) => setAdvance(e.target.checked)} className="mt-0.5" />
+          <span><b>{formatINR(extra)} more than {party?.full_name} owes.</b> Tick only if it really is an advance — it is used up by their next deal. Otherwise correct the amount.</span>
+        </label>
       )}
-      {!p.canCreate && (sell || buy) && <p className="text-xs text-amber-700">Your account can book sales but not post the hand-over or the receipt — choose &ldquo;later&rdquo; and untick the hand-over, or ask Genius ITens for the voucher permission.</p>}
-      {walkIn === null && (sell || buy) && <p className="text-xs text-slate-400">No walk-in party yet — it is created the first time somebody with the deal or voucher permission opens this page.</p>}
+
+      <Footer today={p.today} pending={pending} disabled={!partyId || taking <= 0 || (extra > 0 && !advance)} button="Record the receipt" tone="bg-teal-600 hover:bg-teal-700"
+        extras={<><Extra name="referenceNo" placeholder="Reference no. — NEFT / cheque" /><Extra name="narration" placeholder="Remark" /></>} />
+    </form>
+  );
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Hand over — a client is given the currency a sale promised
+ * ------------------------------------------------------------------------------------------- */
+
+function HandOverLine(p: Shared) {
+  const [state, onSubmit, pending] = useFormAction<ActionState>(postHandOverAction, {});
+  useSaved(state, p);
+  const key = (d: DueOpt) => `${d.party_id}:${d.currency_code.trim()}`;
+  const [picked, setPicked] = useState(p.preselect && p.clientDue.some((d) => key(d) === p.preselect || d.party_id === p.preselect)
+    ? key(p.clientDue.find((d) => key(d) === p.preselect || d.party_id === p.preselect)!) : "");
+  const row = p.clientDue.find((d) => key(d) === picked) ?? null;
+  const cur = row?.currency_code.trim() ?? "";
+  const drawers = p.cash.filter((c) => c.currency_code.trim() === cur);
+  const [drawer, setDrawer] = useState("");
+  const [amount, setAmount] = useState("");
+  const owed = Number(row?.fx_due ?? 0);
+  const giving = num(amount);
+
+  if (p.clientDue.length === 0) return <Note tone="emerald" icon="fa-circle-check">Nothing to hand over — every client has the currency their deal promised.</Note>;
+  return (
+    <form onSubmit={onSubmit} className="space-y-3">
+      <Err state={state} />
+      <div className="grid gap-3 lg:grid-cols-[1.6fr_1fr_1fr]">
+        <Picker label="Client to hand currency to" placeholder="Name or code" autoFocus={!picked} value={picked} onChange={(k) => { setPicked(k); setAmount(""); setDrawer(""); }}
+          items={p.clientDue.map((d) => ({ key: key(d), title: d.full_name, sub: d.party_code, right: `${formatQty(d.fx_due)} ${d.currency_code.trim()} to give`, search: `${d.full_name} ${d.party_code} ${d.currency_code}` }))} />
+        <label className="block"><Label>Units of {cur || "currency"}</Label>
+          <div className="relative">
+            <input name="fxAmount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" required autoFocus={!!picked} className={cn(fieldCls, numCls, owed > 0 && "pr-20")} />
+            {owed > 0 && <button type="button" onClick={() => setAmount(String(owed))} className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-semibold text-sky-700 hover:underline">All of it</button>}
+          </div></label>
+        {drawers.length > 1
+          ? <label className="block"><Label>Out of</Label>
+              <select name="accountCode" value={drawer || drawers[0].code} onChange={(e) => setDrawer(e.target.value)} className={fieldCls}>
+                {drawers.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+              </select></label>
+          : <div className="self-end pb-2 text-xs text-slate-500">{drawers[0] ? `Out of ${drawers[0].name}` : ""}</div>}
+      </div>
+      <input type="hidden" name="clientId" value={row?.party_id ?? ""} />
+      <input type="hidden" name="currency" value={cur} />
+
+      {row && <Summary>To give <b>{formatQty(owed)} {cur}</b>{giving > 0 && <> → still to give after this <b className={giving > owed ? "text-rose-700" : ""}>{formatQty(Math.max(owed - giving, 0))} {cur}</b>{giving > owed && <span className="ml-2 text-rose-700">more than is owed</span>}</>}
+        <span className="block text-xs text-slate-500">No rate to type — the deal&apos;s rate is used.</span></Summary>}
+
+      <Footer today={p.today} pending={pending} disabled={!row || giving <= 0 || giving > owed + 0.00005} button="Hand it over" tone="bg-orange-600 hover:bg-orange-700"
+        extras={<><Extra name="referenceNo" placeholder="Reference no. — cash memo" /><Extra name="narration" placeholder="Remark" /></>} />
+    </form>
+  );
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Pay depositor — rupees for the currency they are owed, at today's rate
+ * ------------------------------------------------------------------------------------------- */
+
+function PayLine(p: Shared) {
+  const [state, onSubmit, pending] = useFormAction<ActionState>(postPayDepositorAction, {});
+  useSaved(state, p);
+  const rupee = p.cash.filter((c) => c.currency_code.trim() === p.base);
+  const key = (d: DueOpt) => `${d.party_id}:${d.currency_code.trim()}`;
+  const start = p.depositorDue.find((d) => key(d) === p.preselect || d.party_id === p.preselect);
+  const [picked, setPicked] = useState(start ? key(start) : "");
+  const row = p.depositorDue.find((d) => key(d) === picked) ?? null;
+  const cur = row?.currency_code.trim() ?? p.primary;
+  const inRupees = cur === p.base;
+  const [amount, setAmount] = useState("");
+  const [rate, setRate] = useState("");
+  const [from, setFrom] = useState(rupee[0]?.code ?? `CASH-${p.base}`);
+  const owed = Number(row?.fx_due ?? 0);
+  const carried = owed > 0 ? Number(row?.inr_value ?? 0) / owed : 0;
+  const paying = num(amount);
+  const rt = inRupees ? 1 : num(rate);
+  const out = r2(paying * rt);
+  const diff = r2(paying * carried - out);
+
+  if (p.depositorDue.length === 0) return <Note tone="emerald" icon="fa-circle-check">Nothing to pay — every depositor has been paid what they are owed.</Note>;
+  return (
+    <form onSubmit={onSubmit} className="space-y-3">
+      <Err state={state} />
+      <div className="grid gap-3 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">
+        <Picker label="Depositor to pay" placeholder="Name or code" autoFocus={!picked} value={picked} onChange={(k) => { setPicked(k); setAmount(""); }}
+          items={p.depositorDue.map((d) => ({ key: key(d), title: d.full_name, sub: d.party_code, right: `owed ${formatQty(d.fx_due)} ${d.currency_code.trim()}`, search: `${d.full_name} ${d.party_code} ${d.currency_code}` }))} />
+        <label className="block"><Label>Units of {cur}</Label>
+          <div className="relative">
+            <input name="fxAmount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" required autoFocus={!!picked} className={cn(fieldCls, numCls, owed > 0 && "pr-20")} />
+            {owed > 0 && <button type="button" onClick={() => setAmount(String(owed))} className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-semibold text-sky-700 hover:underline">All of it</button>}
+          </div></label>
+        {inRupees
+          ? <input type="hidden" name="rate" value="1" />
+          : <label className="block"><Label tone="amber">₹ per 1 {cur} — today</Label>
+              <input name="rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="today's rate" required className={cn(rateCls, numCls)} /></label>}
+        <RupeeAccount label="₹ paid from" name="accountCode" rupee={rupee} value={from} onChange={setFrom} />
+      </div>
+      <input type="hidden" name="depositorId" value={row?.party_id ?? ""} />
+      <input type="hidden" name="currency" value={cur} />
+
+      {row && <Summary>Owed <b>{formatQty(owed)} {cur}</b>{!inRupees && <> (booked at ₹{carried.toFixed(2)})</>}
+        {out > 0 && <> → pay <b>{formatINR(out)}</b>{!inRupees && Math.abs(diff) > 0.5 && <> · <b className={diff < 0 ? "text-rose-700" : "text-emerald-700"}>{diff < 0 ? "loss" : "gain"} {formatINR(Math.abs(diff))}</b></>}
+          {paying > owed + 0.00005 && <span className="ml-2 text-rose-700">more than is owed</span>}</>}</Summary>}
+
+      <Footer today={p.today} pending={pending} disabled={!row || paying <= 0 || paying > owed + 0.00005 || (!inRupees && rt <= 0)} button="Pay the depositor" tone="bg-indigo-600 hover:bg-indigo-700"
+        extras={<><Extra name="referenceNo" placeholder="Reference no. — NEFT / cheque" /><Extra name="narration" placeholder="Remark" /></>} />
+    </form>
+  );
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Expense and Cash⇄Bank — rupees only
+ * ------------------------------------------------------------------------------------------- */
+
+function ExpenseLine(p: Shared) {
+  const [state, onSubmit, pending] = useFormAction<ActionState>(postExpenseAction, {});
+  useSaved(state, p);
+  const rupee = p.cash.filter((c) => c.currency_code.trim() === p.base);
+  const [head, setHead] = useState(p.expenseHeads[0]?.code ?? "");
+  const [from, setFrom] = useState(rupee[0]?.code ?? `CASH-${p.base}`);
+  return (
+    <form onSubmit={onSubmit} className="space-y-3">
+      <Err state={state} />
+      <div className="grid gap-3 lg:grid-cols-[1.4fr_1fr_1fr_1.6fr]">
+        <label className="block"><Label>What for</Label>
+          <select name="accountCode" value={head} onChange={(e) => setHead(e.target.value)} className={fieldCls}>
+            {p.expenseHeads.map((h) => <option key={h.code} value={h.code}>{h.name}</option>)}
+          </select></label>
+        <label className="block"><Label>Amount ₹</Label>
+          <input name="inrAmount" inputMode="decimal" placeholder="50" required autoFocus className={cn(fieldCls, numCls)} /></label>
+        <RupeeAccount label="Paid from" name="paidFrom" rupee={rupee} value={from} onChange={setFrom} />
+        <label className="block"><Label>Remark</Label>
+          <input name="narration" placeholder="staff tea · October rent" className={fieldCls} /></label>
+      </div>
+      <Footer today={p.today} pending={pending} button="Add the expense" tone="bg-violet-600 hover:bg-violet-700"
+        extras={<Extra name="referenceNo" placeholder="Reference no. — bill / memo" />} />
+    </form>
+  );
+}
+
+function TransferLine(p: Shared) {
+  const [state, onSubmit, pending] = useFormAction<ActionState>(postTransferAction, {});
+  useSaved(state, p);
+  const rupee = p.cash.filter((c) => c.currency_code.trim() === p.base);
+  const [toBank, setToBank] = useState(true);
+  if (rupee.length < 2) return <Note tone="amber">This company has one rupee account. Add a bank account under More → Chart of accounts to move money between them.</Note>;
+  const short = (c: CashOpt) => c.name.replace(/ — .*$/, "");
+  const [a, b] = rupee;
+  return (
+    <form onSubmit={onSubmit} className="space-y-3">
+      <Err state={state} />
+      <div className="grid gap-3 lg:grid-cols-[1.6fr_1fr_1.6fr]">
+        <div><Label>Direction</Label>
+          <Seg value={toBank ? "to" : "back"} onChange={(v) => setToBank(v === "to")} tone="sky"
+            options={[{ value: "to", label: `${short(a)} → ${short(b)}` }, { value: "back", label: `${short(b)} → ${short(a)}` }]} /></div>
+        <label className="block"><Label>Amount ₹</Label>
+          <input name="inrAmount" inputMode="decimal" placeholder="2000" required autoFocus className={cn(fieldCls, numCls)} /></label>
+        <label className="block"><Label>Remark</Label>
+          <input name="narration" placeholder={toBank ? "drawer to bank" : "cash withdrawn"} className={fieldCls} /></label>
+      </div>
+      <input type="hidden" name="from" value={toBank ? a.code : b.code} />
+      <input type="hidden" name="to" value={toBank ? b.code : a.code} />
+      <Footer today={p.today} pending={pending} button="Move the rupees" tone="bg-sky-600 hover:bg-sky-700"
+        extras={<Extra name="referenceNo" placeholder="Reference no. — deposit slip" />} />
     </form>
   );
 }

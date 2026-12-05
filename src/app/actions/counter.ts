@@ -7,6 +7,8 @@ import { formatINR, formatQty } from "@/lib/money";
 import { requireSession } from "@/lib/session";
 import { postPurchase, postSale } from "@/server/services/counter";
 import { postExpense, postTransfer } from "@/server/services/day";
+import { postPayout, postReceipt } from "@/server/services/clients";
+import { postSettlement } from "@/server/services/deposits";
 
 const Sale = z.object({
   clientId: z.coerce.number().int().positive("Choose the client"),
@@ -136,5 +138,84 @@ export async function postTransferAction(_p: ActionState, fd: FormData): Promise
     const posted = await postTransfer(s, { from: d.from, to: d.to, inrAmount: d.inrAmount, date: d.date, narration: d.narration, referenceNo: d.referenceNo, clientRef: d.clientRef });
     refresh();
     return { ok: true, message: `Moved ${formatINR(d.inrAmount)} — ${posted.voucherNo}`, data: { voucherNo: posted.voucherNo } };
+  });
+}
+
+// ---- the three "settle what's pending" lines of the Entry page -----------------------------
+// The same posting functions the full forms use (receipts, payouts, settlements), but the line
+// stays on the day sheet afterwards — no jump to the voucher — so the next one can be typed.
+
+const Receive = z.object({
+  clientId: z.coerce.number().int().positive("Choose the client"),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date"),
+  inrAmount: decimalStr("Amount", 2),
+  accountCode: optText(30),
+  referenceNo: optText(60),
+  narration: optText(300),
+  clientRef: optText(80),
+});
+
+/** Rupees in from a client, against what they owe. */
+export async function postReceiveAction(_p: ActionState, fd: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await requireSession();
+    const v = Receive.safeParse(Object.fromEntries(fd));
+    if (!v.success) return { fieldErrors: fieldErrors(v.error), error: v.error.issues[0]?.message };
+    const d = v.data;
+    const posted = await postReceipt(s, { ...d, allowAdvance: on(fd, "allowAdvance") });
+    refresh();
+    const advance = Number(posted.advanceInr) > 0 ? ` · ${formatINR(posted.advanceInr)} of it kept as an advance` : "";
+    return { ok: true, message: `Received ${formatINR(posted.inrAmount)} — ${posted.voucherNo} · still owed ${formatINR(Math.max(Number(posted.nowOwed), 0))}${advance}` };
+  });
+}
+
+const HandOver = z.object({
+  clientId: z.coerce.number().int().positive("Choose the client"),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date"),
+  currency: z.string().trim().regex(/^[A-Za-z]{3}$/, "Choose the currency").transform((v) => v.toUpperCase()),
+  fxAmount: decimalStr("Amount", 4),
+  accountCode: optText(30),
+  referenceNo: optText(60),
+  narration: optText(300),
+  clientRef: optText(80),
+});
+
+/** Currency out to a client — what a sale promised them. */
+export async function postHandOverAction(_p: ActionState, fd: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await requireSession();
+    const v = HandOver.safeParse(Object.fromEntries(fd));
+    if (!v.success) return { fieldErrors: fieldErrors(v.error), error: v.error.issues[0]?.message };
+    const posted = await postPayout(s, v.data);
+    refresh();
+    return { ok: true, message: `Handed over ${formatQty(posted.fxAmount)} ${posted.currency} — ${posted.voucherNo}${Number(posted.nowDueFx) > 0 ? ` · still to deliver ${formatQty(posted.nowDueFx)} ${posted.currency}` : " · fully delivered"}` };
+  });
+}
+
+const PayDepositor = z.object({
+  depositorId: z.coerce.number().int().positive("Choose the depositor"),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date"),
+  currency: z.string().trim().regex(/^[A-Za-z]{3}$/, "Choose what they are owed").transform((v) => v.toUpperCase()),
+  fxAmount: decimalStr("Amount", 4),
+  rate: z.string().trim().optional(),
+  accountCode: optText(30),
+  referenceNo: optText(60),
+  narration: optText(300),
+  clientRef: optText(80),
+});
+
+/** Rupees out to a depositor, against the currency they are owed, at today's rate. */
+export async function postPayDepositorAction(_p: ActionState, fd: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await requireSession();
+    const v = PayDepositor.safeParse(Object.fromEntries(fd));
+    if (!v.success) return { fieldErrors: fieldErrors(v.error), error: v.error.issues[0]?.message };
+    const d = v.data;
+    if (d.rate && !rateRe.test(d.rate)) return { error: "Type today's rate as a number.", fieldErrors: { rate: "Rate needed" } };
+    const posted = await postSettlement(s, { ...d, rate: d.rate || null });
+    refresh();
+    const g = Number(posted.gainInr);
+    const diff = g > 1 ? ` · gain ${formatINR(g)}` : g < -1 ? ` · loss ${formatINR(-g)}` : "";
+    return { ok: true, message: `Paid ${formatINR(posted.inrAmount)} for ${formatQty(posted.fxAmount)} ${posted.currency} — ${posted.voucherNo}${diff} · still owed ${formatQty(posted.nowOwedFx)} ${posted.currency}` };
   });
 }
