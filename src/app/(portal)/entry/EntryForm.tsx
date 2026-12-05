@@ -123,13 +123,12 @@ function DateRow({ today }: { today: string }) {
 }
 
 /**
- * Row 3 of every line — where the rupees move. "Later" (where the line allows it) · ₹ Cash · ₹ Bank,
- * and the bank's reference number only when Bank is the one picked. Two grid cells.
+ * Row 3 of every line — where the rupees move: ₹ Cash · ₹ Bank, and the bank's reference number
+ * only when Bank is the one picked. Two grid cells. A value of "later" (a trade marked "not paid
+ * yet") leaves neither picked and posts no account.
  */
-function Money({ label, name, rupee, value, onChange, later }: {
+function Money({ label, name, rupee, value, onChange }: {
   label: string; name: string; rupee: CashOpt[]; value: string; onChange: (v: string) => void;
-  /** offer "Later" — nothing moves today; locked for a walk-in, who always settles on the spot */
-  later?: { locked?: boolean; title?: string };
 }) {
   const short = (c: CashOpt) => c.name.replace(/ — .*$/, "");
   const picked = rupee.find((c) => c.code === value);
@@ -137,12 +136,8 @@ function Money({ label, name, rupee, value, onChange, later }: {
     <>
       <div>
         <Label>{label}</Label>
-        <Seg value={value} onChange={onChange} tone={value === "later" ? "slate" : "emerald"}
-          options={[
-            ...(later ? [{ value: "later", label: "Later", disabled: later.locked, title: later.locked ? "A walk-in always settles now" : later.title }] : []),
-            ...rupee.map((c) => ({ value: c.code, label: <>₹ {short(c)}</> })),
-          ]} />
-        {value !== "later" && <input type="hidden" name={name} value={value} />}
+        <Seg value={value} onChange={onChange} options={rupee.map((c) => ({ value: c.code, label: <>₹ {short(c)}</> }))} />
+        {picked && <input type="hidden" name={name} value={value} />}
       </div>
       {picked && isBank(picked)
         ? <label className="block"><Label>Transaction ref no.</Label>
@@ -291,7 +286,7 @@ function BuyLine(p: Shared) {
   const [keep, setKeep] = useState(true);
   const [toPrimary, setToPrimary] = useState("");
   const cashCode = rupee[0]?.code ?? `CASH-${p.base}`;
-  const [pay, setPay] = useState("later");            // "later", or the rupee account it is paid from
+  const [pay, setPay] = useState(cashCode);           // the rupee account it is paid from, or "later" = not paid yet
   const [otherRate, setOtherRate] = useState(false);  // paid at a rate other than the one booked
   const [payRate, setPayRate] = useState("");
 
@@ -342,8 +337,7 @@ function BuyLine(p: Shared) {
       )}
 
       <div className="grid gap-3 sm:grid-cols-[1.3fr_1fr_1fr]">
-        <Money label="₹ paid to depositor" name="paidBy" rupee={rupee} value={from} onChange={setPay}
-          later={{ locked: !!party?.walk_in, title: "Waits on Home's to-do" }} />
+        <Money label="₹ paid from" name="paidBy" rupee={rupee} value={from} onChange={setPay} />
         {paidNow && otherRate && <label className="block"><Label tone="amber">Rate paid — ₹ per 1 {heldCur}</Label>
           <input inputMode="decimal" value={payRate} onChange={(e) => setPayRate(e.target.value)} placeholder="rate paid today" required autoFocus className={cn(rateCls, numCls)} /></label>}
         <input type="hidden" name="payNow" value={paidNow ? "on" : ""} />
@@ -352,8 +346,10 @@ function BuyLine(p: Shared) {
       <p className="text-xs text-slate-500">
         {paidNow
           ? <><Icon name="fa-arrow-right-from-bracket" className="mr-1" />{held > 0 && payRt > 0 ? <>₹ out now: <b>{formatINR(r2(held * payRt))}</b></> : <>The rupees go out now, at the rate typed above.</>}
-              <button type="button" onClick={() => { setOtherRate((o) => !o); setPayRate(""); }} className="ml-3 text-sky-700 hover:underline">{otherRate ? "paid at the same rate" : "paid at a different rate"}</button></>
-          : <><Icon name="fa-clock" className="mr-1" />Nothing is paid today — it waits on Home under <b>Pay</b>.</>}
+              <button type="button" onClick={() => { setOtherRate((o) => !o); setPayRate(""); }} className="ml-3 text-sky-700 hover:underline">{otherRate ? "paid at the same rate" : "paid at a different rate"}</button>
+              {!party?.walk_in && <button type="button" onClick={() => { setPay("later"); setOtherRate(false); }} className="ml-3 text-sky-700 hover:underline">not paid yet</button>}</>
+          : <><Icon name="fa-clock" className="mr-1" />Not paid yet — it waits on Home under <b>Pay</b>.
+              <button type="button" onClick={() => setPay(cashCode)} className="ml-3 text-sky-700 hover:underline">paid now</button></>}
       </p>
 
       <Notes placeholder="brought from Dubai" />
@@ -392,8 +388,9 @@ function SellLine(p: Shared) {
   const [fundFrom, setFundFrom] = useState<"own" | "primary" | null>(null);
   const [src, setSrc] = useState("");
   const cashCode = rupee[0]?.code ?? `CASH-${p.base}`;
-  const [recv, setRecv] = useState("later");          // "later", or the rupee account it comes into
-  const [handed, setHanded] = useState<"now" | "later">("now");
+  // the rupee account it comes into, or "later" = not paid yet. An account that may only book
+  // deals (no voucher.create) posts the deal alone: the receipt and the hand-over wait on Home.
+  const [recv, setRecv] = useState(p.canCreate ? cashCode : "later");
   const drawers = p.cash.filter((c) => c.currency_code.trim() === currency);
   const [drawer, setDrawer] = useState("");
 
@@ -420,7 +417,7 @@ function SellLine(p: Shared) {
     return { rows, cost: r2(cost), short: left > 0.00005 ? left : 0 };
   }, [p.deposits, srcCurrency, srcQty]);
   const margin = billed && fifo.cost ? r2(billed - fifo.cost) : 0;
-  const into = party?.walk_in && recv === "later" ? cashCode : recv;   // a walk-in always pays now
+  const into = party?.walk_in && recv === "later" && p.canCreate ? cashCode : recv;   // a walk-in always pays now
   const receivedNow = into !== "later";
 
   return (
@@ -459,26 +456,29 @@ function SellLine(p: Shared) {
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-[1.3fr_1fr_1fr]">
-        <Money label="₹ received from client" name="paidBy" rupee={rupee} value={into} onChange={setRecv}
-          later={{ locked: !!party?.walk_in, title: "Waits on Home's to-do" }} />
-        <div><Label>{currency} handed over</Label>
-          <Seg value={handed} onChange={setHanded} tone={handed === "now" ? "emerald" : "slate"}
-            options={[{ value: "now", label: "Now" }, { value: "later", label: "Later", title: "Waits on Home's to-do" }]} />
-          {handed === "now" && drawers.length > 1 && (
-            <select name="handOverAccount" value={drawer || drawers[0].code} onChange={(e) => setDrawer(e.target.value)} className={cn(fieldCls, "mt-2 py-1.5 text-xs")}>
-              {drawers.map((c) => <option key={c.code} value={c.code}>out of {c.name}</option>)}
-            </select>)}
-        </div>
-        <input type="hidden" name="collect" value={receivedNow ? "on" : ""} />
-        <input type="hidden" name="handOver" value={handed === "now" ? "on" : ""} />
-      </div>
-      {(!receivedNow || handed === "later") && (
-        <p className="text-xs text-slate-500"><Icon name="fa-clock" className="mr-1" />
-          {!receivedNow && <>The client pays later — it waits on Home under <b>Receive ₹</b>. </>}
-          {handed === "later" && <>The {currency} is given later — it waits on Home under <b>Hand over</b>.</>}
-        </p>
+      {p.canCreate ? (
+        <>
+          <div className="grid gap-3 sm:grid-cols-[1.3fr_1fr_1fr]">
+            <Money label="₹ received in" name="paidBy" rupee={rupee} value={into} onChange={setRecv} />
+            {drawers.length > 1 && (
+              <label className="block"><Label>{currency} given out of</Label>
+                <select name="handOverAccount" value={drawer || drawers[0].code} onChange={(e) => setDrawer(e.target.value)} className={fieldCls}>
+                  {drawers.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+                </select></label>)}
+          </div>
+          <p className="text-xs text-slate-500">
+            {receivedNow
+              ? <><Icon name="fa-arrow-right-to-bracket" className="mr-1" />{billed > 0 ? <>₹ in now: <b>{formatINR(billed)}</b></> : <>The rupees come in now.</>} The {currency} is handed over with the sale.
+                  {!party?.walk_in && <button type="button" onClick={() => setRecv("later")} className="ml-3 text-sky-700 hover:underline">not paid yet</button>}</>
+              : <><Icon name="fa-clock" className="mr-1" />Not paid yet — it waits on Home under <b>Receive ₹</b>. The {currency} is handed over with the sale.
+                  <button type="button" onClick={() => setRecv(cashCode)} className="ml-3 text-sky-700 hover:underline">paid now</button></>}
+          </p>
+        </>
+      ) : (
+        <p className="text-xs text-slate-500"><Icon name="fa-clock" className="mr-1" />Your account books the deal only — the receipt and the hand-over wait on Home.</p>
       )}
+      <input type="hidden" name="collect" value={receivedNow ? "on" : ""} />
+      <input type="hidden" name="handOver" value={p.canCreate ? "on" : ""} />
 
       <Notes placeholder="tourist visa · Dubai trip" />
 
