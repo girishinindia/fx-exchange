@@ -2,6 +2,9 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { cache } from "react";
+import { setBook } from "@/lib/book";
+import { withTenant } from "@/lib/db";
 import { env } from "@/lib/env";
 import { keys, redis, TTL } from "@/lib/redis";
 import type { TenantContext } from "@/lib/db";
@@ -111,9 +114,22 @@ export type FirstRunStage = (typeof FIRST_RUN)[number];
  * each sending the visitor to the other) and cannot be skipped. Everything else names nothing
  * and gets all three gates.
  */
+/** The currency a company's books are kept in. One look-up per page render, however many ask. */
+const bookCurrencyOf = cache(async (companyId: number, userId: number): Promise<string> => {
+  const rows = await withTenant({ companyId, userId, context: "web" }, (tx) =>
+    tx<{ c: string }[]>`select trim(base_currency_code) as c from ex.company`);
+  return rows[0]?.c ?? "INR";
+});
+
+/** From here on, fmB() and T() write money in this company's book currency (lib/book.ts). */
+export async function primeBook(s: Session): Promise<void> {
+  setBook(s.preview ? "INR" : await bookCurrencyOf(s.companyId, s.userId));
+}
+
 export async function requireSession(opts: { stage?: FirstRunStage } = {}): Promise<Session> {
   const s = await getSession();
   if (!s) redirect("/login");
+  await primeBook(s);
   const from = opts.stage ? FIRST_RUN.indexOf(opts.stage) : FIRST_RUN.length;
   if (s.mustChangePassword && from > 0) redirect("/change-password");
   if (!s.profileCompleted && from > 1) redirect("/profile/setup");

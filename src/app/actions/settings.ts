@@ -27,11 +27,10 @@ const Books = z.object({
 });
 
 /**
- * Only the date the books open. The other two are no longer anybody's to set:
+ * Only the date the books open. The other settings of the books are not on this form:
  *   · the financial year runs 1 April to 31 March, held by a database constraint;
- *   · the dealing currency is chosen once, when the company is set up, and locked there.
- * Both used to live on this form. Taking them off it is the point — a setting that can be
- * changed after the first voucher is a setting that can quietly falsify a year of trading.
+ *   · the two currencies have their own action below, which works only until the first voucher —
+ *     a setting that can be changed after it is a setting that can quietly falsify a year of trading.
  */
 export async function saveBooks(_p: ActionState, fd: FormData): Promise<ActionState> {
   return runAction(async () => {
@@ -42,5 +41,38 @@ export async function saveBooks(_p: ActionState, fd: FormData): Promise<ActionSt
       tx`update ex.company set books_start_date = ${v.data.booksStart || null} where id = ${s.companyId}`);
     revalidatePath("/", "layout");
     return { ok: true, message: "Saved." };
+  });
+}
+
+// ------------------------------------------------------------------ the two currencies
+const Currencies = z.object({
+  bookCurrency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Choose the currency the books are kept in"),
+  dealingCurrency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Choose the dealing currency"),
+  confirmCode: z.string().trim().min(1, "Type the company code to confirm"),
+});
+
+/**
+ * The currency the books are kept in, and the dealing currency — both at once, so they can also
+ * swap. The rule is in the database (ex.fn_change_company_currencies, migration 0027): the
+ * Administrator only, the company code typed out, and only while the company has no voucher of
+ * any kind. Everything here is the form in front of that rule.
+ */
+export async function changeCurrencies(_p: ActionState, fd: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await assertPermission("company.manage");
+    const v = Currencies.safeParse(Object.fromEntries(fd));
+    if (!v.success) return { fieldErrors: fieldErrors(v.error), error: v.error.issues[0]?.message };
+    if (v.data.bookCurrency === v.data.dealingCurrency) {
+      return { error: `The dealing currency cannot be ${v.data.bookCurrency}, which is the currency the books are kept in.` };
+    }
+    const [r] = await withTenant(await tenantOf(s), (tx) =>
+      tx<{ v: { changed: boolean; book_currency: string; dealing_currency: string } }[]>`
+        select ex.fn_change_company_currencies(${tx.json({
+          book_currency: v.data.bookCurrency, dealing_currency: v.data.dealingCurrency, confirm_code: v.data.confirmCode,
+        } as never)}) as v`);
+    revalidatePath("/", "layout");
+    return r.v.changed
+      ? { ok: true, message: `Done — the books are kept in ${r.v.book_currency} and the desk deals in ${r.v.dealing_currency}.` }
+      : { ok: true, message: "Nothing was changed — those are the currencies already set." };
   });
 }

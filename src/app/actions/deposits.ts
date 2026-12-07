@@ -6,6 +6,7 @@ import { z } from "zod";
 import { decimalStr, fieldErrors, optDecimalStr, optText, runAction, type ActionState } from "@/lib/action";
 import { requireSession } from "@/lib/session";
 import { postDeposit, postSettlement } from "@/server/services/deposits";
+import { T } from "@/lib/book";
 
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date");
 
@@ -94,10 +95,10 @@ export async function postSettlementAction(_p: ActionState, fd: FormData): Promi
     revalidatePath("/dashboard");
     target = `/vouchers/${posted.id}`;
     const moved = Number(posted.gainInr);
-    const note = moved > 1 ? ` The rate moved your way: ₹${posted.gainInr} to FX Margin.`
-               : moved < -1 ? ` The rate moved against you: ₹${(-moved).toFixed(2)} to Exchange Loss.`
+    const note = moved > 1 ? T(` The rate moved your way: ₹${posted.gainInr} to FX Margin.`)
+               : moved < -1 ? T(` The rate moved against you: ₹${(-moved).toFixed(2)} to Exchange Loss.`)
                : "";
-    return { ok: true, message: `Paid ${posted.voucherNo} — ₹${posted.inrAmount} for ${posted.fxAmount} ${posted.currency} at ${posted.rate}.`
+    return { ok: true, message: T(`Paid ${posted.voucherNo} — ₹${posted.inrAmount} for ${posted.fxAmount} ${posted.currency} at ${posted.rate}.`)
       + ` Still owed: ${posted.nowOwedFx} ${posted.currency}.${note}` };
   });
   if (res.ok && target) redirect(target);

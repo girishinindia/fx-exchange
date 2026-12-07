@@ -5,7 +5,8 @@ import { postDepositAction } from "@/app/actions/deposits";
 import { useFormAction } from "@/components/useFormAction";
 import { Field, Icon, Note, SelectField } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
-import { formatINR, formatQty } from "@/lib/money";
+import { useBook } from "@/components/book";
+import { formatQty } from "@/lib/money";
 
 export type DepositorOpt = {
   id: string; full_name: string; party_code: string;
@@ -34,6 +35,7 @@ export function DepositForm({
   currencies: { code: string; name: string }[];
   primaryCurrency: string; baseCurrency: string; today: string;
 }) {
+  const B = useBook();
   const [state, onSubmit, pending] = useFormAction<ActionState>(postDepositAction, {});
   const [currency, setCurrency] = useState(primaryCurrency);
   const [fx, setFx] = useState("");
@@ -101,8 +103,8 @@ export function DepositForm({
           <div className="mt-1 text-2xl font-semibold tabular-nums text-sky-800">{formatQty(dollars)} {primaryCurrency}</div>
           <div className="text-xs text-slate-500">
             {asPrimary
-              ? <>carried at {formatINR(inr)} — {fx || "0"} × {rate || "0"}</>
-              : <>{fx || "0"} {currency} × {conv || "0"} = {formatQty(dollars)} {primaryCurrency}, carried at {formatINR(inr)}</>}
+              ? <>carried at {B.fm(inr)} — {fx || "0"} × {rate || "0"}</>
+              : <>{fx || "0"} {currency} × {conv || "0"} = {formatQty(dollars)} {primaryCurrency}, carried at {B.fm(inr)}</>}
           </div>
         </div>
       </div>
@@ -127,7 +129,7 @@ export function DepositForm({
           <Icon name={pending ? "fa-spinner fa-spin" : "fa-down-long"} />Record deposit
         </button>
         <span className="text-xs text-slate-500">
-          One voucher. The depositor is owed {primaryCurrency} — what that costs in rupees is settled at the rate you agree on the day you pay them.
+          One voucher. The depositor is owed {primaryCurrency}{B.txt(" — what that costs in rupees is settled at the rate you agree on the day you pay them.")}
         </span>
       </div>
     </form>

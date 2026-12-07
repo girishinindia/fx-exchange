@@ -6,6 +6,7 @@ import { Tabs } from "@/components/ui/client";
 import { withTenant } from "@/lib/db";
 import { requirePermission } from "@/lib/permissions";
 import { tenantOf } from "@/lib/session";
+import { CurrencyChange } from "./CurrencyChange";
 
 export const metadata: Metadata = { title: "Company settings" };
 
@@ -20,7 +21,7 @@ export default async function SettingsPage() {
   const s = await requirePermission("company.manage");
   if (s.preview) return <Note tone="amber">Settings need a real login.</Note>;
 
-  const { c, fys } = await withTenant(await tenantOf(s), async (tx) => {
+  const { c, fys, currencies } = await withTenant(await tenantOf(s), async (tx) => {
     const [c] = await tx<Company[]>`
       select *, to_char(books_start_date, 'YYYY-MM-DD') as books_start_date,
              (select count(*)::int from ex.voucher) as vouchers
@@ -29,8 +30,16 @@ export default async function SettingsPage() {
       select f.fy_code, to_char(f.start_date, 'YYYY-MM-DD') as start_date, to_char(f.end_date, 'YYYY-MM-DD') as end_date, f.status,
              (select count(*)::int from ex.voucher v where v.fy_id = f.id) as vouchers
         from ex.fy_period f order by f.start_date desc`;
-    return { c, fys };
+    // every currency the software knows; the books can be kept in one with two decimal places
+    const currencies = await tx<{ code: string; name: string; places: number }[]>`
+      select trim(code) as code, name, decimal_places as places from ex.currency_master
+       where is_active order by (code not in ('INR', 'USD')), code`;
+    return { c, fys, currencies };
   });
+  // the two currencies can be changed only until the first voucher (migration 0027)
+  const empty = c.vouchers === 0;
+  const book = c.base_currency_code.trim();
+  const dealing = c.primary_currency_code.trim();
 
   const profile = (
     <div className="p-5">
@@ -55,22 +64,36 @@ export default async function SettingsPage() {
 
   const books = (
     <div className="p-5 space-y-5">
-      <Note icon="fa-lock">
-        The <b>dealing currency</b> was chosen when this company was set up, and locked the moment
-        it was. Every deposit the desk has ever taken is in it and every deal is priced from it, so
-        there is no way to change it — not here, and not by Genius ITens either.
-      </Note>
+      {empty ? (
+        <Note icon="fa-lock-open" tone="sky">
+          The <b>book currency</b> and the <b>dealing currency</b> can be changed <b>until the first entry is posted</b> —
+          an opening balance counts. After that every ledger is totalled in one and every deposit is counted in the
+          other, so both are locked for good.
+        </Note>
+      ) : (
+        <Note icon="fa-lock">
+          The <b>book currency</b> and the <b>dealing currency</b> were locked by this company&rsquo;s first entry.
+          Every ledger is totalled in {book}, every deposit the desk has taken is in {dealing} and every deal is
+          priced from it, so there is no way to change either — not here, and not by Genius ITens.
+        </Note>
+      )}
       <div className="grid md:grid-cols-2 gap-4">
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
           <div className="text-sm font-medium text-slate-700">Book currency</div>
-          <div className="mt-0.5 text-lg font-semibold text-slate-800">{c.base_currency_code.trim()}</div>
-          <div className="text-xs text-slate-500">Every ledger, trial balance and report totals in this.</div>
+          <div className="mt-0.5 text-lg font-semibold text-slate-800">{book}</div>
+          <div className="text-xs text-slate-500">Every ledger, trial balance and report totals in this{empty ? "." : " — locked."}</div>
         </div>
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
           <div className="text-sm font-medium text-slate-700">Dealing currency</div>
-          <div className="mt-0.5 text-lg font-semibold text-slate-800">{c.primary_currency_code.trim()}</div>
-          <div className="text-xs text-slate-500">What depositors bring in — locked, and can never be changed.</div>
+          <div className="mt-0.5 text-lg font-semibold text-slate-800">{dealing}</div>
+          <div className="text-xs text-slate-500">What depositors bring in{empty ? "." : " — locked, and can never be changed."}</div>
         </div>
+        {empty && (
+          <div className="md:col-span-2 -mt-1">
+            <CurrencyChange code={c.code} book={book} dealing={dealing}
+              currencies={currencies.map((x) => ({ value: x.code, label: `${x.code} — ${x.name}`, forBooks: x.places === 2 }))} />
+          </div>
+        )}
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
           <div className="text-sm font-medium text-slate-700">Financial year</div>
           <div className="mt-0.5 text-sm text-slate-800">1 April – 31 March</div>

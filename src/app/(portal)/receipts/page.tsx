@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Badge, Card, Icon, LinkButton, Note, PageHeader } from "@/components/ui";
 import { getCompanyInfo } from "@/lib/company";
 import { fmtDate, fyStartISO, todayISO } from "@/lib/format";
-import { formatINR } from "@/lib/money";
+import { fmB, T } from "@/lib/book";
 import { getPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { clientPositions } from "@/server/services/clients";
@@ -37,19 +37,19 @@ export default async function ReceiptsPage({ searchParams }: PageProps<"/receipt
       <PageHeader
         title="Receipts"
         crumbs={["Daily work"]}
-        subtitle="Rupees coming in from clients. This is the money that settles the depositors."
+        subtitle={T("Rupees coming in from clients. This is the money that settles the depositors.")}
         actions={perms.has("voucher.create") && <LinkButton href="/entry?mode=receive" icon="fa-plus">Record a receipt</LinkButton>}
       />
 
       {owing.length > 0 ? (
-        <Card title={`Still to collect — ${formatINR(outstanding, { decimals: 0 })} from ${owing.length} client${owing.length > 1 ? "s" : ""}`} icon="fa-file-invoice">
+        <Card title={`Still to collect — ${fmB(outstanding, { decimals: 0 })} from ${owing.length} client${owing.length > 1 ? "s" : ""}`} icon="fa-file-invoice">
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {owing.map((p) => (
               <div key={p.party_id} className="rounded-xl border border-sky-100 px-4 py-3">
                 <Link href={`/parties/${p.party_id}`} className="font-medium text-slate-800 hover:underline">{p.full_name}</Link>
-                <div className="mt-1 text-xl font-semibold tabular-nums text-slate-800">{formatINR(p.receivable_inr)}</div>
+                <div className="mt-1 text-xl font-semibold tabular-nums text-slate-800">{fmB(p.receivable_inr)}</div>
                 <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span>billed {formatINR(p.billed_inr, { decimals: 0 })}, paid {formatINR(p.received_inr, { decimals: 0 })}</span>
+                  <span>billed {fmB(p.billed_inr, { decimals: 0 })}, paid {fmB(p.received_inr, { decimals: 0 })}</span>
                   {perms.has("voucher.create") && (
                     <Link href={`/entry?mode=receive&party=${p.party_id}`} className="font-medium text-sky-700 hover:underline">Collect</Link>
                   )}
@@ -64,7 +64,7 @@ export default async function ReceiptsPage({ searchParams }: PageProps<"/receipt
 
       {advances.length > 0 && (
         <Note tone="amber" icon="fa-hand-holding-dollar">
-          Paid in advance: {advances.map((p) => `${p.full_name} ${formatINR(-Number(p.receivable_inr), { decimals: 0 })}`).join(", ")}.
+          Paid in advance: {advances.map((p) => `${p.full_name} ${fmB(-Number(p.receivable_inr), { decimals: 0 })}`).join(", ")}.
           It sits as a credit on their ledger until the next deal.
         </Note>
       )}
@@ -80,7 +80,7 @@ export default async function ReceiptsPage({ searchParams }: PageProps<"/receipt
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-xs uppercase tracking-wide text-slate-500">
-              <tr>{["Voucher", "Date", "Client", "Reference", "Amount (₹)"].map((h, i) => (
+              <tr>{["Voucher", "Date", "Client", "Reference", T("Amount (₹)")].map((h, i) => (
                 <th key={h} className={`px-3 py-2 font-semibold ${i === 4 ? "text-right" : "text-left"}`}>{h}</th>
               ))}</tr>
             </thead>
@@ -91,7 +91,7 @@ export default async function ReceiptsPage({ searchParams }: PageProps<"/receipt
                   <td className="px-3 py-2 text-slate-600">{fmtDate(r.voucher_date)}</td>
                   <td className="px-3 py-2">{r.party_name ?? <Badge tone="slate">no client</Badge>}</td>
                   <td className="px-3 py-2 text-slate-500">{r.reference_no ?? "—"}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{formatINR(r.total_inr)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmB(r.total_inr)}</td>
                 </tr>
               ))}
               {rows.length === 0 && (
@@ -103,7 +103,7 @@ export default async function ReceiptsPage({ searchParams }: PageProps<"/receipt
             {rows.length > 0 && (
               <tfoot className="border-t border-sky-100 bg-sky-50/70 font-semibold">
                 <tr><td colSpan={4} className="px-3 py-2 text-right text-slate-600">{total} receipt{total === 1 ? "" : "s"}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{formatINR(taken)}</td></tr>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmB(taken)}</td></tr>
               </tfoot>
             )}
           </table>

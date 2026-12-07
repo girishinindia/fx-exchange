@@ -1,10 +1,11 @@
 import "server-only";
+import { withBook } from "@/lib/book";
 import { randomBytes } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { PermissionError, hasPermission, type Permission } from "@/lib/permissions";
 import { checkRate } from "@/lib/ratelimit";
 import { keys, redis, TTL } from "@/lib/redis";
-import { createSessionRecord, readSession, type NewSession, type Session } from "@/lib/session";
+import { createSessionRecord, readSession, type NewSession, type Session, primeBook } from "@/lib/session";
 import { RuleError } from "@/lib/action";
 import { isUnreachable } from "@/lib/db";
 
@@ -93,16 +94,19 @@ export async function requirePermissionApi(s: Session, p: Permission): Promise<v
 
 /** Wraps a handler: authentication, rate limit and one error shape for everything. */
 export function withApi(handler: (req: NextRequest, s: Session, ctx: { params: Promise<Record<string, string>> }) => Promise<Response>) {
-  return async (req: NextRequest, ctx: { params: Promise<Record<string, string>> }) => {
+  // withBook + primeBook: any message a service composes ("₹4,00,000 received from …") is
+  // written in this company's book currency for the phone app as well (lib/book.ts)
+  return (req: NextRequest, ctx: { params: Promise<Record<string, string>> }) => withBook(async () => {
     try {
       const s = await apiSession(req);
       const rl = await checkRate("api", s.companyId, s.userId);
       if (!rl.ok) return apiError("rate_limited", `Too many requests. Try again in ${rl.retryAfterSec} s.`, 429, { retryAfter: rl.retryAfterSec });
+      await primeBook(s);
       return await handler(req, s, ctx);
     } catch (e) {
       return errorResponse(e);
     }
-  };
+  });
 }
 
 export function errorResponse(e: unknown): Response {

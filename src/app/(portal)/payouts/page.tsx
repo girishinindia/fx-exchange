@@ -3,7 +3,8 @@ import Link from "next/link";
 import { Card, Icon, LinkButton, Note, PageHeader } from "@/components/ui";
 import { getCompanyInfo } from "@/lib/company";
 import { fmtDate, fyStartISO, todayISO } from "@/lib/format";
-import { formatINR, formatQty } from "@/lib/money";
+import { fmB, T } from "@/lib/book";
+import { formatQty } from "@/lib/money";
 import { getPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { currencyDue } from "@/server/services/deals";
@@ -40,14 +41,14 @@ export default async function PayoutsPage({ searchParams }: PageProps<"/payouts"
       />
 
       {due.length > 0 ? (
-        <Card title={`Waiting to be delivered — ${formatINR(owedValue, { decimals: 0 })} across ${due.length} client${due.length > 1 ? "s" : ""} and currenc${due.length > 1 ? "ies" : "y"}`} icon="fa-hourglass-half">
+        <Card title={`Waiting to be delivered — ${fmB(owedValue, { decimals: 0 })} across ${due.length} client${due.length > 1 ? "s" : ""} and currenc${due.length > 1 ? "ies" : "y"}`} icon="fa-hourglass-half">
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {due.map((d) => (
               <div key={`${d.party_id}-${d.currency_code}`} className="rounded-xl border border-sky-100 px-4 py-3">
                 <Link href={`/parties/${d.party_id}`} className="font-medium text-slate-800 hover:underline">{d.full_name}</Link>
                 <div className="mt-1 text-xl font-semibold tabular-nums text-slate-800">{formatQty(d.fx_due)} {d.currency_code}</div>
                 <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span>booked at {formatINR(d.inr_value, { decimals: 0 })}</span>
+                  <span>booked at {fmB(d.inr_value, { decimals: 0 })}</span>
                   {perms.has("voucher.create") && (
                     <Link href={`/entry?mode=handover&due=${d.party_id}:${d.currency_code.trim()}`} className="font-medium text-sky-700 hover:underline">Hand over</Link>
                   )}
@@ -71,7 +72,7 @@ export default async function PayoutsPage({ searchParams }: PageProps<"/payouts"
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-xs uppercase tracking-wide text-slate-500">
-              <tr>{["Voucher", "Date", "Client", "Reference", "Value (₹)"].map((h, i) => (
+              <tr>{["Voucher", "Date", "Client", "Reference", T("Value (₹)")].map((h, i) => (
                 <th key={h} className={`px-3 py-2 font-semibold ${i === 4 ? "text-right" : "text-left"}`}>{h}</th>
               ))}</tr>
             </thead>
@@ -82,7 +83,7 @@ export default async function PayoutsPage({ searchParams }: PageProps<"/payouts"
                   <td className="px-3 py-2 text-slate-600">{fmtDate(r.voucher_date)}</td>
                   <td className="px-3 py-2">{r.party_name ?? "—"}</td>
                   <td className="px-3 py-2 text-slate-500">{r.reference_no ?? "—"}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{formatINR(r.total_inr)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmB(r.total_inr)}</td>
                 </tr>
               ))}
               {rows.length === 0 && (
@@ -94,7 +95,7 @@ export default async function PayoutsPage({ searchParams }: PageProps<"/payouts"
             {rows.length > 0 && (
               <tfoot className="border-t border-sky-100 bg-sky-50/70 font-semibold">
                 <tr><td colSpan={4} className="px-3 py-2 text-right text-slate-600">{total} payout{total === 1 ? "" : "s"}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{formatINR(paid)}</td></tr>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmB(paid)}</td></tr>
               </tfoot>
             )}
           </table>

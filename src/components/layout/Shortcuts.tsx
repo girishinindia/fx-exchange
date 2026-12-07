@@ -6,6 +6,7 @@ import { findLedgerParties, type LedgerPick } from "@/app/actions/shortcuts";
 import { cn, Icon } from "@/components/ui";
 import { Modal } from "@/components/ui/client";
 import { matchAny, matchShortcut, type Shortcut, type ShortcutGroup } from "@/lib/shortcuts";
+import { useBook } from "@/components/book";
 
 /** Ask the shortcut layer to open its help — the ⌨ buttons in both headers send this. */
 export const HELP_EVENT = "fx:shortcuts-help";
@@ -71,6 +72,7 @@ const GROUPS: Array<{ g: ShortcutGroup; title: string; hint?: string }> = [
  */
 export function Shortcuts({ items }: { items: Shortcut[] }) {
   const router = useRouter();
+  const B = useBook();     // "Receive ₹ from a client" is said in the company's book currency
   const [help, setHelp] = useState(false);
   const [ledger, setLedger] = useState(false);
   const [chord, setChord] = useState(false);
@@ -156,7 +158,7 @@ export function Shortcuts({ items }: { items: Shortcut[] }) {
       if (hit) { e.preventDefault(); run(hit); return; }
 
       const exists = matchAny(e, chorded);
-      if (exists) { e.preventDefault(); say(`${exists.label} — not open to your account.`); return; }
+      if (exists) { e.preventDefault(); say(`${B.txt(exists.label)} — not open to your account.`); return; }
       if (chorded) say("No shortcut on that key — press ? to see them all.");
     };
 
@@ -177,7 +179,7 @@ export function Shortcuts({ items }: { items: Shortcut[] }) {
       document.removeEventListener("focusin", onFocus);
       document.removeEventListener("focusout", onBlur);
     };
-  }, [items, run, say, endChord]);
+  }, [items, run, say, endChord, B]);
 
   const by = (g: ShortcutGroup) => items.filter((s) => s.group === g);
 
@@ -219,7 +221,7 @@ export function Shortcuts({ items }: { items: Shortcut[] }) {
                 {by(g).map((s) => (
                   <li key={s.id} className="flex items-center gap-2 text-sm">
                     <Keys keys={s.keys} className="w-28 shrink-0" />
-                    <span className="text-slate-700">{s.label}</span>
+                    <span className="text-slate-700">{B.txt(s.label)}</span>
                   </li>
                 ))}
               </ul>

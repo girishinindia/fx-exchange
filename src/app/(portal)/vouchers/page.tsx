@@ -4,7 +4,7 @@ import { Badge, Card, Icon, LinkButton, Note, PageHeader } from "@/components/ui
 import { getCompanyInfo } from "@/lib/company";
 import { fmtDate, fyStartISO, todayISO } from "@/lib/format";
 import { VOUCHER_TYPES, type VoucherType } from "@/lib/ledger";
-import { formatINR } from "@/lib/money";
+import { fmB, T } from "@/lib/book";
 import { getPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { listVouchers } from "@/server/services/ledger";
@@ -59,7 +59,7 @@ export default async function VouchersPage({ searchParams }: PageProps<"/voucher
         <div className="overflow-x-auto">
           <table className="w-full text-sm whitespace-nowrap">
             <thead className="bg-sky-50/70">
-              <tr>{["Voucher", "Date", "Type", "Party", "Narration", "Drawers", "Amount (₹)", "By"].map((h, i) => (
+              <tr>{["Voucher", "Date", "Type", "Party", "Narration", "Drawers", T("Amount (₹)"), "By"].map((h, i) => (
                 <th key={h} className={`px-4 py-2.5 text-xs font-semibold uppercase text-slate-500 ${i === 6 ? "text-right" : "text-left"}`}>{h}</th>
               ))}</tr>
             </thead>
@@ -73,7 +73,7 @@ export default async function VouchersPage({ searchParams }: PageProps<"/voucher
                   <td className="px-4 py-2.5">{v.party_id ? <Link href={`/parties/${v.party_id}`} className="hover:text-sky-700">{v.party_name}</Link> : <span className="text-slate-400">—</span>}</td>
                   <td className="px-4 py-2.5 text-slate-600 max-w-xs truncate">{v.narration ?? v.reference_no ?? ""}</td>
                   <td className="px-4 py-2.5 text-xs tabular-nums text-slate-600">{[v.fx_move, v.cash_move].filter(Boolean).join(" · ") || <span className="text-slate-300">—</span>}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums font-medium">{formatINR(v.total_inr)}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums font-medium">{fmB(v.total_inr)}</td>
                   <td className="px-4 py-2.5 text-slate-600">{v.created_by_name?.split(" ")[0]}</td>
                 </tr>
               ))}

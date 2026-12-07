@@ -1,11 +1,12 @@
-import { formatINR, formatQty, D, formatRate } from "@/lib/money";
+import { fmB } from "@/lib/book";
+import { formatQty, D, formatRate } from "@/lib/money";
 import type { Col, Row } from "@/lib/reports";
 
 /** Display formatting of a report cell (screen and print). */
 export function fmtCell(c: Col, v: Row[string]): string {
   if (v === null || v === undefined || v === "") return c.type === "text" ? "" : "—";
   switch (c.type) {
-    case "money": return formatINR(String(v));
+    case "money": return fmB(String(v));
     case "qty": return formatQty(String(v), 2);
     case "rate": return formatRate(String(v));
     case "int": return String(v);

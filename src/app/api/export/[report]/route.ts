@@ -1,12 +1,13 @@
 import ExcelJS from "exceljs";
 import type { NextRequest } from "next/server";
 import { getCompanyInfo } from "@/lib/company";
+import { withBook } from "@/lib/book";
 import { CSV_BOM, csvCell } from "@/lib/csv";
 import { hasPermission } from "@/lib/permissions";
 import { checkRate } from "@/lib/ratelimit";
 import { periodLabel, runReport } from "@/lib/report-access";
 import { CA_PACK, type Col, type ReportResult } from "@/lib/reports";
-import { getSession } from "@/lib/session";
+import { getSession, primeBook } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -75,9 +76,16 @@ async function packXlsx(
 }
 
 /** GET /api/export/<report>?format=csv|xlsx&from=&to=&group=&cur=&q= — needs export.data. */
-export async function GET(req: NextRequest, ctx: RouteContext<"/api/export/[report]">) {
+export function GET(req: NextRequest, ctx: RouteContext<"/api/export/[report]">) {
+  // withBook + primeBook: column headings and notes are written in this company's book
+  // currency — "Debit (₹)" or "Debit (AED)" (lib/book.ts)
+  return withBook(() => download(req, ctx));
+}
+
+async function download(req: NextRequest, ctx: RouteContext<"/api/export/[report]">): Promise<Response> {
   const s = await getSession();
   if (!s || s.mustChangePassword) return new Response("Sign in first", { status: 401 });
+  await primeBook(s);
   if (!(await hasPermission(s, "export.data"))) return new Response("Permission denied: export.data", { status: 403 });
   const rl = await checkRate("export", s.companyId, s.userId);
   if (!rl.ok) return new Response(`Too many downloads. Try again in ${rl.retryAfterSec} s.`, { status: 429, headers: { "retry-after": String(rl.retryAfterSec) } });

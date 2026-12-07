@@ -7,7 +7,8 @@ import { Badge, Card, Field, Icon, LinkButton, Note, PageHeader } from "@/compon
 import { lockYearAction, unlockYearAction } from "@/app/actions/yearend";
 import { getCompanyInfo } from "@/lib/company";
 import { fmtDate, todayISO } from "@/lib/format";
-import { formatINR, formatQty } from "@/lib/money";
+import { fmB } from "@/lib/book";
+import { formatQty } from "@/lib/money";
 import { getPermissions, requirePermission } from "@/lib/permissions";
 import { runReport } from "@/lib/report-access";
 import { listFinancialYears, openPositions } from "@/server/services/yearend";
@@ -145,7 +146,7 @@ export default async function YearEndPage() {
       <p className="text-xs text-slate-500">
         <Icon name="fa-circle-info" className="mr-1" />
         Closing a year is refused while the trial balance disagrees
-        {balanced && tb?.result?.totals?.debit ? ` (it currently agrees at ${formatINR(tb.result.totals.debit, { decimals: 0 })})` : ""}.
+        {balanced && tb?.result?.totals?.debit ? ` (it currently agrees at ${fmB(tb.result.totals.debit, { decimals: 0 })})` : ""}.
         Reopening is allowed, but it is recorded with the reason and who did it.
       </p>
     </>

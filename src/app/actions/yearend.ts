@@ -5,6 +5,7 @@ import { z } from "zod";
 import { fieldErrors, runAction, type ActionState } from "@/lib/action";
 import { requireSession } from "@/lib/session";
 import { lockFinancialYear, revalue, reverseVoucher, unlockFinancialYear } from "@/server/services/yearend";
+import { T } from "@/lib/book";
 
 const Reversal = z.object({
   id: z.coerce.number().int().positive(),   // ReasonForm posts the record id as "id"
@@ -84,7 +85,7 @@ export async function revalueAction(_p: ActionState, fd: FormData): Promise<Acti
     const gain = Number(done.gainInr);
     return {
       ok: true,
-      message: `${done.voucherNo} posted. ${gain === 0 ? "No gain or loss — the position was matched." : gain > 0 ? `Unrealised gain ₹${done.gainInr}.` : `Unrealised loss ₹${(-gain).toFixed(2)}.`}`,
+      message: T(`${done.voucherNo} posted. ${gain === 0 ? "No gain or loss — the position was matched." : gain > 0 ? `Unrealised gain ₹${done.gainInr}.` : `Unrealised loss ₹${(-gain).toFixed(2)}.`}`),
     };
   });
 }

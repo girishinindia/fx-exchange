@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Icon, cn } from "@/components/ui";
-import { formatINR, formatQty } from "@/lib/money";
+import { fmB } from "@/lib/book";
+import { formatQty } from "@/lib/money";
 import type { TodoItem } from "@/server/services/counter";
 
 const STYLE: Record<TodoItem["kind"], { verb: string; icon: string; tone: string; href: (i: TodoItem) => string }> = {
@@ -17,7 +18,7 @@ export function TodoList({ items, compact = false }: { items: TodoItem[]; compac
       {items.map((i, n) => {
         const st = STYLE[i.kind];
         const what = i.kind === "HAND_OVER" ? `hand over ${formatQty(i.fxAmount ?? 0)} ${i.currency}`
-          : i.kind === "COLLECT" ? `collect ${formatINR(i.inrAmount, { decimals: 0 })}`
+          : i.kind === "COLLECT" ? `collect ${fmB(i.inrAmount, { decimals: 0 })}`
           : `pay ${formatQty(i.fxAmount ?? 0)} ${i.currency}`;
         return (
           <li key={`${i.kind}-${i.partyId}-${i.currency}-${n}`} className={cn("flex items-center justify-between gap-3 px-4", compact ? "py-2" : "py-3")}>
@@ -25,8 +26,8 @@ export function TodoList({ items, compact = false }: { items: TodoItem[]; compac
               <Link href={`/parties/${i.partyId}`} className="font-semibold text-slate-800 hover:text-sky-700">{i.partyName}</Link>
               <span className="text-slate-600"> — {what}</span>
               {!compact && <div className="text-xs text-slate-500">
-                {i.kind === "HAND_OVER" && `worth ${formatINR(i.inrAmount, { decimals: 0 })}`}
-                {i.kind === "PAY" && `carried at ${formatINR(i.inrAmount, { decimals: 0 })}${i.carriedAt ? ` · ${Number(i.carriedAt).toFixed(2)} a ${i.currency}` : ""} — today's rate is typed when you pay`}
+                {i.kind === "HAND_OVER" && `worth ${fmB(i.inrAmount, { decimals: 0 })}`}
+                {i.kind === "PAY" && `carried at ${fmB(i.inrAmount, { decimals: 0 })}${i.carriedAt ? ` · ${Number(i.carriedAt).toFixed(2)} a ${i.currency}` : ""} — today's rate is typed when you pay`}
                 {i.kind === "COLLECT" && "oldest bill first"}
               </div>}
             </div>

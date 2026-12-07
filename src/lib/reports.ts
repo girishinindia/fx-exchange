@@ -1,6 +1,6 @@
 import "server-only";
 import type { Tx } from "@/lib/db";
-import { formatINR } from "@/lib/money";
+import { fmB, T } from "@/lib/book";
 import type { Permission } from "@/lib/permissions";
 
 /**
@@ -207,8 +207,8 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "code", label: "Code", type: "text" },
         { key: "name", label: "Account", type: "text" },
         { key: "type", label: "Group", type: "text" },
-        { key: "debit", label: "Debit (₹)", type: "money", total: true },
-        { key: "credit", label: "Credit (₹)", type: "money", total: true },
+        { key: "debit", label: T("Debit (₹)"), type: "money", total: true },
+        { key: "credit", label: T("Credit (₹)"), type: "money", total: true },
       ];
       const out: Row[] = rows
         .filter((r) => Number(r.balance_inr) !== 0)
@@ -237,7 +237,7 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "section", label: "", type: "text" },
         { key: "code", label: "Code", type: "text" },
         { key: "name", label: "Account", type: "text" },
-        { key: "amount", label: "Amount (₹)", type: "money" },
+        { key: "amount", label: T("Amount (₹)"), type: "money" },
       ];
       // income sits as a credit and expense as a debit; both are shown as the positive number
       // a person expects to read, and the sign is handled once, here.
@@ -261,7 +261,7 @@ export const REPORTS: Record<string, ReportDef> = {
         columns, rows: out, totals,
         chart: income.length > 1 ? { label: "name", value: "amount", title: "Where the money came from" } : undefined,
         note: margin
-          ? `${formatINR(rupees(-paise(margin.movement_inr)))} of the earnings is deal margin — the gap between what clients were billed and what the currency cost.`
+          ? T(`${fmB(rupees(-paise(margin.movement_inr)))} of the earnings is deal margin — the gap between what clients were billed and what the currency cost.`)
           : "No deal margin in this period.",
       };
     },
@@ -279,7 +279,7 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "section", label: "", type: "text" },
         { key: "code", label: "Code", type: "text" },
         { key: "name", label: "Account", type: "text" },
-        { key: "amount", label: "Amount (₹)", type: "money" },
+        { key: "amount", label: T("Amount (₹)"), type: "money" },
       ];
       const of = (type: string) => rows.filter((r) => r.account_type === type && paise(r.balance_inr) !== 0);
       const assets = of("ASSET");
@@ -313,8 +313,8 @@ export const REPORTS: Record<string, ReportDef> = {
         columns, rows: out,
         totals: { section: "Holdings − what is owed", code: null, name: null, amount: rupees(totalAssets - totalLiabilities) },
         note: balanced
-          ? `What the company holds (${formatINR(rupees(totalAssets))}) equals what it owes plus what is its own (${formatINR(rupees(right))}). The books are square.`
-          : `OUT OF BALANCE: holdings ${formatINR(rupees(totalAssets))} against ${formatINR(rupees(right))}. Check the latest vouchers.`,
+          ? T(`What the company holds (${fmB(rupees(totalAssets))}) equals what it owes plus what is its own (${fmB(rupees(right))}). The books are square.`)
+          : T(`OUT OF BALANCE: holdings ${fmB(rupees(totalAssets))} against ${fmB(rupees(right))}. Check the latest vouchers.`),
       };
     },
   },
@@ -331,7 +331,7 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "currency", label: "Currency", type: "text" },
         { key: "account", label: "Account", type: "text" },
         { key: "held", label: "Held", type: "qty" }, // never totalled — EUR and USD do not add up
-        { key: "value", label: "Value (₹)", type: "money", total: true },
+        { key: "value", label: T("Value (₹)"), type: "money", total: true },
         { key: "rate", label: "Carrying rate", type: "rate" },
       ];
       const out: Row[] = rows
@@ -382,9 +382,9 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "code", label: "Code", type: "text" },
         { key: "name", label: "Party", type: "text" },
         { key: "kind", label: "Type", type: "text" },
-        { key: "receivable", label: "Dr · owes us (₹)", type: "money", total: true },
-        { key: "payable", label: "Cr · we owe (₹)", type: "money", total: true },
-        { key: "currency_due", label: "Currency to deliver (₹)", type: "money", total: true },
+        { key: "receivable", label: T("Dr · owes us (₹)"), type: "money", total: true },
+        { key: "payable", label: T("Cr · we owe (₹)"), type: "money", total: true },
+        { key: "currency_due", label: T("Currency to deliver (₹)"), type: "money", total: true },
       ];
       const out: Row[] = rows.map((r) => ({
         code: r.party_code, name: r.full_name, kind: r.kind,
@@ -415,10 +415,10 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "code", label: "Code", type: "text" },
         { key: "name", label: "Client", type: "text" },
         { key: "deals", label: "Deals", type: "int", total: true },
-        { key: "billed", label: "Billed (₹)", type: "money", total: true },
-        { key: "margin", label: "Margin earned (₹)", type: "money", total: true },
-        { key: "owes", label: "Dr · owes us (₹)", type: "money", total: true },
-        { key: "currency", label: "Currency we owe (₹)", type: "money", total: true },
+        { key: "billed", label: T("Billed (₹)"), type: "money", total: true },
+        { key: "margin", label: T("Margin earned (₹)"), type: "money", total: true },
+        { key: "owes", label: T("Dr · owes us (₹)"), type: "money", total: true },
+        { key: "currency", label: T("Currency we owe (₹)"), type: "money", total: true },
         { key: "last", label: "Last deal", type: "date" },
       ];
       const out: Row[] = rows.map((r) => ({
@@ -429,7 +429,7 @@ export const REPORTS: Record<string, ReportDef> = {
       }));
       return {
         columns, rows: out, totals: sumRows(out, columns, "Total"),
-        note: "The two debts are never netted — a client can owe us rupees while we owe them currency.",
+        note: T("The two debts are never netted — a client can owe us rupees while we owe them currency."),
       };
     },
   },
@@ -447,9 +447,9 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "code", label: "Code", type: "text" },
         { key: "name", label: "Party", type: "text" },
         ...BUCKETS.map((b) => ({ key: b.key, label: b.label, type: "money" as const, total: true })),
-        { key: "total", label: "Total (₹)", type: "money", total: true },
+        { key: "total", label: T("Total (₹)"), type: "money", total: true },
         { key: "oldest", label: "Oldest", type: "int" },
-        { key: "advance", label: "Cr · paid ahead (₹)", type: "money", total: true },
+        { key: "advance", label: T("Cr · paid ahead (₹)"), type: "money", total: true },
       ];
 
       // each track ages on its own: a client can be behind on rupees and owed currency at once
@@ -485,7 +485,7 @@ export const REPORTS: Record<string, ReportDef> = {
       return {
         columns, rows: out, totals: sumRows(out, columns, "Total"),
         note: over90 > 0
-          ? `${formatINR(rupees(over90))} has been outstanding for more than 90 days. Money received settles the oldest bill first, so these are genuinely old.`
+          ? T(`${fmB(rupees(over90))} has been outstanding for more than 90 days. Money received settles the oldest bill first, so these are genuinely old.`)
           : "Nothing has been outstanding for more than 90 days.",
       };
     },
@@ -506,9 +506,9 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "currency", label: "Currency", type: "text" },
         { key: "amount", label: "Amount", type: "qty" },   // two currencies in one column: never totalled
         { key: "rate", label: "Rate", type: "rate" },
-        { key: "up", label: "Debt up (₹)", type: "money", total: true },
-        { key: "down", label: "Debt down (₹)", type: "money", total: true },
-        { key: "balance", label: "Balance (₹)", type: "money" },
+        { key: "up", label: T("Debt up (₹)"), type: "money", total: true },
+        { key: "down", label: T("Debt down (₹)"), type: "money", total: true },
+        { key: "balance", label: T("Balance (₹)"), type: "money" },
       ];
       if (!p.party) return { columns, rows: [], totals: null, note: "Choose a client to see their statement." };
       const [who] = await tx<{ full_name: string }[]>`
@@ -517,7 +517,7 @@ export const REPORTS: Record<string, ReportDef> = {
 
       const WHAT: Record<string, string> = {
         OPENING: "Balance brought forward", DEAL: "Deal booked", PAYOUT: "Currency handed over",
-        RECEIPT: "Rupees received", REVERSAL: "Reversal", JOURNAL: "Adjustment",
+        RECEIPT: T("Rupees received"), REVERSAL: "Reversal", JOURNAL: "Adjustment",
       };
       const out: Row[] = [];
       let totalUp = 0;
@@ -525,7 +525,7 @@ export const REPORTS: Record<string, ReportDef> = {
 
       // Receivable rises on a debit; currency payable rises on a credit. Both are shown as a debt
       // going up or coming down, so the client reads one idea twice instead of two conventions.
-      for (const [group, track, sign] of [["RECEIVABLE", "Rupees they owe", 1], ["CURRENCY_PAYABLE", "Currency we owe", -1]] as const) {
+      for (const [group, track, sign] of [["RECEIVABLE", T("Rupees they owe"), 1], ["CURRENCY_PAYABLE", "Currency we owe", -1]] as const) {
         const [{ b: opening }] = await tx<{ b: string }[]>`
           select coalesce(${sign} * sum(case when l.dc = 'D' then l.inr_amount else -l.inr_amount end), 0)::text as b
             from ex.voucher_line l
@@ -569,11 +569,11 @@ export const REPORTS: Record<string, ReportDef> = {
 
       const totals: Row = { voucher: "Total", date: null, track: null, what: null, currency: null,
                             amount: null, rate: null, up: totalUp.toFixed(2), down: totalDown.toFixed(2), balance: null };
-      const closing = out.filter((r) => r.track === "Rupees they owe").at(-1)?.balance ?? "0.00";
+      const closing = out.filter((r) => r.track === T("Rupees they owe")).at(-1)?.balance ?? "0.00";
       const closingCur = out.filter((r) => r.track === "Currency we owe").at(-1)?.balance ?? "0.00";
       return {
         columns, rows: out, totals,
-        note: `${who.full_name} · owes us ${formatINR(closing)} · we owe them currency worth ${formatINR(closingCur)}. The two are never netted.`,
+        note: `${who.full_name} · owes us ${fmB(closing)} · we owe them currency worth ${fmB(closingCur)}. The two are never netted.`,
       };
     },
   },
@@ -596,7 +596,7 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "name", label: "Client", type: "text" },
         { key: "currency", label: "Currency", type: "text" },
         { key: "due", label: "Still to deliver", type: "qty" }, // currencies never add up
-        { key: "value", label: "Booked value (₹)", type: "money", total: true },
+        { key: "value", label: T("Booked value (₹)"), type: "money", total: true },
       ];
       const out: Row[] = rows.map((r) => ({
         code: r.party_code, name: r.full_name, currency: r.currency_code,
@@ -632,11 +632,11 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "status", label: "Cycle", type: "text" },
         { key: "deposited", label: `In (${cur})`, type: "qty" },
         { key: "unspent", label: `Unspent (${cur})`, type: "qty" },
-        { key: "billed", label: "Billed to clients (₹)", type: "money", total: true },
-        { key: "uncollected", label: "Clients still owe (₹)", type: "money", total: true },
+        { key: "billed", label: T("Billed to clients (₹)"), type: "money", total: true },
+        { key: "uncollected", label: T("Clients still owe (₹)"), type: "money", total: true },
         { key: "settled", label: `Settled (${cur})`, type: "qty" },
         { key: "owed", label: `Still owed (${cur})`, type: "qty" },
-        { key: "earned", label: "Earned so far (₹)", type: "money", total: true },
+        { key: "earned", label: T("Earned so far (₹)"), type: "money", total: true },
       ];
       // partyId and currency ride along for the phone's dashboard; they are not columns.
       const out: Row[] = rows.map((r) => ({
@@ -651,7 +651,7 @@ export const REPORTS: Record<string, ReportDef> = {
       }));
       return {
         columns, rows: out, totals: sumRows(out, columns, "Total"),
-        note: "A cycle is closed when nothing is unspent, every rupee billed on that depositor's deals has been collected, and nothing is still owed to them. "
+        note: T("A cycle is closed when nothing is unspent, every rupee billed on that depositor's deals has been collected, and nothing is still owed to them. ")
             + "Receipts settle a client's oldest bill first, so \"clients still owe\" is each depositor's share of what is genuinely outstanding, not a guess. "
             + "\"Earned so far\" becomes final when the cycle closes.",
       };
@@ -680,10 +680,10 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "name", label: "Depositor", type: "text" },
         { key: "deals", label: "Deals funded", type: "int", total: true },
         { key: "dealt", label: "Currency dealt", type: "qty" },
-        { key: "cost", label: "What it cost (₹)", type: "money", total: true },
-        { key: "margin", label: "Dealing margin (₹)", type: "money", total: true },
-        { key: "rate", label: "On the rate (₹)", type: "money", total: true },
-        { key: "earned", label: "Earned altogether (₹)", type: "money", total: true },
+        { key: "cost", label: T("What it cost (₹)"), type: "money", total: true },
+        { key: "margin", label: T("Dealing margin (₹)"), type: "money", total: true },
+        { key: "rate", label: T("On the rate (₹)"), type: "money", total: true },
+        { key: "earned", label: T("Earned altogether (₹)"), type: "money", total: true },
       ];
       const out: Row[] = rows.map((r) => ({
         code: r.party_code, name: r.full_name, deals: r.funded_deals,
@@ -724,11 +724,11 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "name", label: "Depositor", type: "text" },
         { key: "deposits", label: "Deposits", type: "int", total: true },
         { key: "brought", label: "Currency in", type: "qty" }, // one currency per desk, but never totalled blindly
-        { key: "value", label: "Value (₹)", type: "money", total: true },
+        { key: "value", label: T("Value (₹)"), type: "money", total: true },
         { key: "rate", label: "Average rate", type: "rate" },
-        { key: "settled", label: "Paid back (₹)", type: "money", total: true },
+        { key: "settled", label: T("Paid back (₹)"), type: "money", total: true },
         { key: "owed_fx", label: "Still owed", type: "qty" },   // currency, never totalled blindly
-        { key: "outstanding", label: "Carried at (₹)", type: "money", total: true },
+        { key: "outstanding", label: T("Carried at (₹)"), type: "money", total: true },
         { key: "last", label: "Last deposit", type: "date" },
       ];
       const out: Row[] = rows.map((r) => ({
@@ -743,7 +743,7 @@ export const REPORTS: Record<string, ReportDef> = {
       return {
         columns, rows: out, totals: sumRows(out, columns, "Total"),
         chart: { label: "name", value: "outstanding", title: "Still owed by depositor" },
-        note: "A depositor is owed currency, not rupees. “Carried at” is what that promise stands at in the books — what it will actually cost is the rate agreed on the day it is settled.",
+        note: T("A depositor is owed currency, not rupees. “Carried at” is what that promise stands at in the books — what it will actually cost is the rate agreed on the day it is settled."),
       };
     },
   },
@@ -760,9 +760,9 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "date", label: "Date", type: "date" },
         { key: "what", label: "What happened", type: "text" },
         { key: "reference", label: "Reference", type: "text" },
-        { key: "paid", label: "Paid to them (₹)", type: "money", total: true },
-        { key: "owed", label: "Owed to them (₹)", type: "money", total: true },
-        { key: "balance", label: "Balance (₹)", type: "money" },
+        { key: "paid", label: T("Paid to them (₹)"), type: "money", total: true },
+        { key: "owed", label: T("Owed to them (₹)"), type: "money", total: true },
+        { key: "balance", label: T("Balance (₹)"), type: "money" },
       ];
       if (!p.party) {
         return { columns, rows: [], totals: null, note: "Choose a depositor to see their statement." };
@@ -814,7 +814,7 @@ export const REPORTS: Record<string, ReportDef> = {
       totals.balance = (acc / 100).toFixed(2);
       return {
         columns, rows: out, totals,
-        note: `${who.full_name} · closing balance ${formatINR(acc / 100)} still owed to them.`,
+        note: `${who.full_name} · closing balance ${fmB(acc / 100)} still owed to them.`,
       };
     },
   },
@@ -847,7 +847,7 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "currency", label: "Currency", type: "text" },
         { key: "amount", label: "Amount", type: "qty", total: true },
         { key: "rate", label: "Rate", type: "rate" },
-        { key: "value", label: "Value (₹)", type: "money", total: true },
+        { key: "value", label: T("Value (₹)"), type: "money", total: true },
         { key: "unspent", label: "Still unspent", type: "qty", total: true },
         { key: "via", label: "Came by", type: "text" },
         { key: "reference", label: "Reference", type: "text" },
@@ -890,11 +890,11 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "currency", label: "Currency", type: "text" },
         { key: "given", label: "Given", type: "qty" },   // mixed currencies never add up
         { key: "rate", label: "Billed at", type: "rate" },
-        { key: "billed", label: "Billed (₹)", type: "money", total: true },
+        { key: "billed", label: T("Billed (₹)"), type: "money", total: true },
         { key: "spent", label: "Spent", type: "qty", total: true },   // always the primary currency
         { key: "costrate", label: "Cost rate", type: "rate" },
-        { key: "cost", label: "Cost (₹)", type: "money", total: true },
-        { key: "margin", label: "Margin (₹)", type: "money", total: true },
+        { key: "cost", label: T("Cost (₹)"), type: "money", total: true },
+        { key: "margin", label: T("Margin (₹)"), type: "money", total: true },
         { key: "pct", label: "Margin %", type: "pct" },
       ];
       const out: Row[] = rows.map((r) => ({
@@ -947,7 +947,7 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "currency", label: "Currency", type: "text" },
         { key: "amount", label: "Handed over", type: "qty" },   // mixed currencies never add up
         { key: "rate", label: "Carried at", type: "rate" },
-        { key: "value", label: "Value (₹)", type: "money", total: true },
+        { key: "value", label: T("Value (₹)"), type: "money", total: true },
         { key: "via", label: "Went by", type: "text" },
         { key: "reference", label: "Reference", type: "text" },
       ];
@@ -983,7 +983,7 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "client", label: "Client", type: "text" },
         { key: "reference", label: "Reference", type: "text" },
         { key: "narration", label: "Narration", type: "text" },
-        { key: "amount", label: "Received (₹)", type: "money", total: true },
+        { key: "amount", label: T("Received (₹)"), type: "money", total: true },
       ];
       const out: Row[] = rows.map((r) => ({
         voucher: r.voucher_no, date: r.voucher_date, client: r.full_name, reference: r.reference_no,
@@ -1032,9 +1032,9 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "currency", label: "Currency", type: "text" },
         { key: "settled", label: "Settled", type: "qty" },        // currencies never add up
         { key: "rate", label: "Rate", type: "rate" },
-        { key: "amount", label: "Paid (₹)", type: "money", total: true },
-        { key: "released", label: "Book value (₹)", type: "money", total: true },
-        { key: "gain", label: "Gain / loss (₹)", type: "money", total: true },
+        { key: "amount", label: T("Paid (₹)"), type: "money", total: true },
+        { key: "released", label: T("Book value (₹)"), type: "money", total: true },
+        { key: "gain", label: T("Gain / loss (₹)"), type: "money", total: true },
         { key: "reference", label: "Reference", type: "text" },
         { key: "narration", label: "Narration", type: "text" },
       ];
@@ -1050,7 +1050,7 @@ export const REPORTS: Record<string, ReportDef> = {
       });
       return {
         columns, rows: out, totals: sumRows(out, columns, "Total"),
-        note: "Paid is the rupees that left the cash or bank account. Book value is what the promise stood at in the books; "
+        note: T("Paid is the rupees that left the cash or bank account. Book value is what the promise stood at in the books; ")
             + "the difference is the gain (+) or loss (−) on the rate, the same figure as “On the rate” in What each depositor has earned us.",
       };
     },
@@ -1079,7 +1079,7 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "party", label: "Party", type: "text" },
         { key: "narration", label: "Narration", type: "text" },
         { key: "reference", label: "Reference", type: "text" },
-        { key: "amount", label: "Amount (₹)", type: "money", total: true },
+        { key: "amount", label: T("Amount (₹)"), type: "money", total: true },
       ];
       const out: Row[] = rows.map((r) => ({
         no: r.voucher_no, date: r.voucher_date, type: r.voucher_type, party: r.party, narration: r.narration,
@@ -1117,8 +1117,8 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "currency", label: "Currency", type: "text" },
         { key: "fx", label: "Amount", type: "qty" }, // never totalled — a column of mixed currencies
         { key: "rate", label: "Rate", type: "rate" },
-        { key: "debit", label: "Debit (₹)", type: "money", total: true },
-        { key: "credit", label: "Credit (₹)", type: "money", total: true },
+        { key: "debit", label: T("Debit (₹)"), type: "money", total: true },
+        { key: "credit", label: T("Credit (₹)"), type: "money", total: true },
       ];
       const out: Row[] = rows.map((r) => ({
         no: r.voucher_no, date: r.voucher_date, account: r.account, party: r.party, currency: r.currency_code,

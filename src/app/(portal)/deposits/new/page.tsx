@@ -7,6 +7,7 @@ import { todayISO } from "@/lib/format";
 import { requirePermission } from "@/lib/permissions";
 import { tenantOf } from "@/lib/session";
 import { DepositForm, type DepositorOpt } from "../DepositForm";
+import { T } from "@/lib/book";
 
 export const metadata: Metadata = { title: "Record a deposit" };
 
@@ -42,7 +43,7 @@ export default async function NewDepositPage() {
       <PageHeader
         title="Record a deposit"
         crumbs={["Daily work", "Deposits"]}
-        subtitle={`Currency handed to the company. The depositor is owed ${company.primaryCurrency} back — what that costs in rupees is agreed on the day it is paid.`}
+        subtitle={T(`Currency handed to the company. The depositor is owed ${company.primaryCurrency} back — what that costs in rupees is agreed on the day it is paid.`)}
         actions={<LinkButton href="/deposits" variant="ghost" icon="fa-arrow-left">All deposits</LinkButton>}
       />
       {depositors.length === 0 ? (

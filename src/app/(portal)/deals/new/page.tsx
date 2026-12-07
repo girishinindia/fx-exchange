@@ -8,6 +8,7 @@ import { requirePermission } from "@/lib/permissions";
 import { tenantOf } from "@/lib/session";
 import { availableDeposits } from "@/server/services/deals";
 import { DealForm, type ClientOpt } from "../DealForm";
+import { T } from "@/lib/book";
 
 export const metadata: Metadata = { title: "Book a deal" };
 
@@ -66,8 +67,8 @@ export default async function NewDealPage() {
       </Card>
       <p className="text-xs text-slate-500">
         <Icon name="fa-circle-info" className="mr-1" />
-        The client now owes rupees and the company owes them currency — two separate debts, tracked apart.
-        The currency is handed over on the payouts screen, the rupees arrive on the receipts screen.
+        {T("The client now owes rupees and the company owes them currency — two separate debts, tracked apart. ")}
+        {T("The currency is handed over on the payouts screen, the rupees arrive on the receipts screen.")}
       </p>
     </>
   );

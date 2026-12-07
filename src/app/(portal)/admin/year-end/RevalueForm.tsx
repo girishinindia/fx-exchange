@@ -5,7 +5,8 @@ import { revalueAction } from "@/app/actions/yearend";
 import { useFormAction } from "@/components/useFormAction";
 import { Field, Icon, Note } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
-import { formatINR, formatQty , formatRate } from "@/lib/money";
+import { useBook } from "@/components/book";
+import { formatQty, formatRate } from "@/lib/money";
 import type { OpenPosition } from "@/server/services/yearend";
 
 const n = (v: string) => (v && !Number.isNaN(Number(v)) ? Number(v) : 0);
@@ -17,6 +18,7 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
  * — the euros held against the euros promised — shows no gain, which is the honest answer.
  */
 export function RevalueForm({ positions, baseCurrency, today }: { positions: OpenPosition[]; baseCurrency: string; today: string }) {
+  const B = useBook();
   const [state, onSubmit, pending] = useFormAction<ActionState>(revalueAction, {});
   const [rates, setRates] = useState<Record<string, string>>({});
 
@@ -50,7 +52,7 @@ export function RevalueForm({ positions, baseCurrency, today }: { positions: Ope
               <th className="px-3 py-2 text-right font-semibold">Owed to clients &amp; depositors</th>
               <th className="px-3 py-2 text-right font-semibold">Carried at</th>
               <th className="px-3 py-2 text-right font-semibold">Closing rate</th>
-              <th className="px-3 py-2 text-right font-semibold">Gain / loss (₹)</th>
+              <th className="px-3 py-2 text-right font-semibold">{B.txt("Gain / loss (₹)")}</th>
             </tr>
           </thead>
           <tbody>
@@ -58,9 +60,9 @@ export function RevalueForm({ positions, baseCurrency, today }: { positions: Ope
               <tr key={p.currency_code} className="border-t border-sky-50">
                 <td className="px-3 py-2 font-medium">{p.currency_code}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{formatQty(p.held_fx)}
-                  <div className="text-xs text-slate-500">{formatINR(p.held_inr, { decimals: 0 })}</div></td>
+                  <div className="text-xs text-slate-500">{B.fm(p.held_inr, { decimals: 0 })}</div></td>
                 <td className="px-3 py-2 text-right tabular-nums">{formatQty(p.owed_fx)}
-                  <div className="text-xs text-slate-500">{formatINR(p.owed_inr, { decimals: 0 })}</div></td>
+                  <div className="text-xs text-slate-500">{B.fm(p.owed_inr, { decimals: 0 })}</div></td>
                 <td className="px-3 py-2 text-right tabular-nums text-slate-600">{p.carrying_rate ? formatRate(p.carrying_rate) : "—"}</td>
                 <td className="px-3 py-2 text-right w-32">
                   <input name={`rate-${p.currency_code}`} value={rates[p.currency_code] ?? ""} inputMode="decimal"
@@ -69,7 +71,7 @@ export function RevalueForm({ positions, baseCurrency, today }: { positions: Ope
                     className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm text-right focus:outline-none focus:ring-2 focus:ring-sky-200" />
                 </td>
                 <td className={`px-3 py-2 text-right tabular-nums ${change < 0 ? "text-rose-700" : change > 0 ? "text-emerald-700" : "text-slate-400"}`}>
-                  {rate > 0 ? formatINR(change) : "—"}
+                  {rate > 0 ? B.fm(change) : "—"}
                 </td>
               </tr>
             ))}
@@ -85,7 +87,7 @@ export function RevalueForm({ positions, baseCurrency, today }: { positions: Ope
                 <td colSpan={5} className="px-3 py-2 text-right text-slate-600">
                   {total < 0 ? "Unrealised loss" : total > 0 ? "Unrealised gain" : "No gain or loss — the position is matched"}
                 </td>
-                <td className={`px-3 py-2 text-right tabular-nums ${total < 0 ? "text-rose-700" : "text-emerald-700"}`}>{formatINR(total)}</td>
+                <td className={`px-3 py-2 text-right tabular-nums ${total < 0 ? "text-rose-700" : "text-emerald-700"}`}>{B.fm(total)}</td>
               </tr>
             </tfoot>
           )}

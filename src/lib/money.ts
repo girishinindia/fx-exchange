@@ -40,6 +40,68 @@ export function formatINR(v: Num, opts: { decimals?: number; symbol?: boolean } 
   return `${neg ? "-" : ""}${symbol ? "₹" : ""}${groupIndian(i)}${f ? `.${f}` : ""}`;
 }
 
+/**
+ * How one company's book currency is written.
+ *
+ * The books of a desk in India are in rupees, and the whole desk was first written for that:
+ * "₹", lakh-crore commas, "Receive ₹", "No rupees are paid now". A company whose books are
+ * kept in another currency gets the three-letter code and thousands commas instead — the code
+ * and not "$", because a money-changer handles several kinds of dollar.
+ *
+ *   bookMoney("INR").fm("1187500")  →  ₹11,87,500.00
+ *   bookMoney("AED").fm("1187500")  →  AED 1,187,500.00
+ *   bookMoney("AED").txt("Receive ₹")              →  Receive AED
+ *   bookMoney("AED").txt("No rupees are paid now") →  No AED are paid now
+ *
+ * For INR every function returns exactly what the desk has always shown.
+ */
+export type BookMoney = {
+  /** the ISO code: INR, AED, USD… */
+  code: string;
+  /** what stands inside labels: "₹", or the code */
+  sign: string;
+  /** what goes directly in front of a number: "₹", or the code and a space */
+  pre: string;
+  isINR: boolean;
+  /** an amount in the book currency */
+  fm: (v: Num, opts?: { decimals?: number; symbol?: boolean }) => string;
+  /** wording written for rupees ("₹", "rupees"), said in this currency */
+  txt: (s: string) => string;
+};
+
+const NBSP = "\u00a0";
+const books = new Map<string, BookMoney>();
+
+const ONE_OF: Record<string, string> = { are: "is", were: "was", have: "has", go: "goes", come: "comes", move: "moves", sit: "sits" };
+export function bookMoney(code: string | null | undefined = "INR"): BookMoney {
+  const c = (code ?? "INR").trim().toUpperCase() || "INR";
+  const hit = books.get(c);
+  if (hit) return hit;
+  const b: BookMoney = c === "INR"
+    ? { code: c, sign: "₹", pre: "₹", isINR: true, fm: formatINR, txt: (s) => s }
+    : {
+        code: c, sign: c, pre: c + NBSP, isINR: false,
+        fm: (v, opts = {}) => {
+          const { decimals = 2, symbol = true } = opts;
+          const d = D(v).toDecimalPlaces(decimals);
+          const neg = d.isNegative() && !d.isZero();
+          const [i, f] = d.abs().toFixed(decimals).split(".");
+          return `${neg ? "-" : ""}${symbol ? c + NBSP : ""}${groupWestern(i)}${f ? `.${f}` : ""}`;
+        },
+        txt: (s) => s
+          .replace(/₹\s?(?=\d)/g, c + NBSP)          // ₹500 → AED 500
+          .replace(/₹/g, c)                           // Receive ₹ → Receive AED · (₹) → (AED)
+          // a code reads as one thing, where "rupees" read as many: keep the sentence grammatical
+          .replace(/\b(?:([Tt])hese )?[Rr]upees (are|were|have|go|come|move|sit)\b/g,
+            (_m, t: string | undefined, v: string) => `${t ? `${t}his ` : ""}${c} ${ONE_OF[v]}`)
+          .replace(/\b([Tt])hese rupees\b/g, (_m, t: string) => `${t}his ${c}`)
+          .replace(/\b([Aa]) rupee\b/g, (_m, a: string) => `${a}${/^[AEIO]/.test(c) ? "n" : ""} ${c}`)
+          .replace(/\b[Rr]upees?\b/g, c),             // rupees received → AED received
+      };
+  books.set(c, b);
+  return b;
+}
+
 export function formatQty(v: Num, decimals = 2): string {
   const d = D(v).toDecimalPlaces(decimals);
   const neg = d.isNegative() && !d.isZero();

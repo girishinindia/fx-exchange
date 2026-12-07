@@ -5,6 +5,7 @@ import { Icon } from "@/components/ui";
 import { QuickCreate, type QuickAction } from "@/components/layout/QuickCreate";
 import { signOut } from "@/app/actions/auth";
 import { ModeSwitch } from "@/components/layout/ModeSwitch";
+import { T } from "@/lib/book";
 
 function initials(name: string) {
   return name
@@ -32,7 +33,7 @@ export async function Topbar({ session }: { session: Session }) {
   // In preview there is no real user to ask about, so offer nothing rather than guess.
   const perms = session.preview ? new Set<string>() : await getPermissions(session);
   const actions: QuickAction[] = QUICK.filter((a) => perms.has(a.need))
-    .map((a): QuickAction => ({ href: a.href, icon: a.icon, label: a.label, hint: a.hint, key: a.key }));
+    .map((a): QuickAction => ({ href: a.href, icon: a.icon, label: a.label, hint: T(a.hint), key: a.key }));
 
   return (
     <header className="h-16 bg-white border-b border-sky-100 flex items-center gap-4 px-4 lg:px-6 sticky top-0 z-20">

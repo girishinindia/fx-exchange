@@ -1,5 +1,6 @@
 import { Badge, Icon } from "@/components/ui";
-import { formatINR, formatQty } from "@/lib/money";
+import { fmB, T } from "@/lib/book";
+import { formatQty } from "@/lib/money";
 
 export type Cycle = {
   currency: string; status: "EMPTY" | "OPEN" | "CLOSED";
@@ -32,16 +33,16 @@ export function DepositorCycle({ c, name }: { c: Cycle; name: string }) {
   const stages: Array<{ icon: string; label: string; big: string; small: string; pct: number; tone: string }> = [
     { icon: "fa-down-long", label: "Deposited", pct: c.deposit_count ? 100 : 0, tone: "bg-sky-500",
       big: `${formatQty(c.deposited_fx)} ${cur}`,
-      small: `${c.deposit_count} deposit${c.deposit_count === 1 ? "" : "s"} · carried at ${formatINR(c.deposited_inr, { decimals: 0 })}` },
+      small: `${c.deposit_count} deposit${c.deposit_count === 1 ? "" : "s"} · carried at ${fmB(c.deposited_inr, { decimals: 0 })}` },
     { icon: "fa-right-left", label: "Dealt to clients", pct: dealtPct, tone: "bg-violet-500",
       big: `${formatQty(c.dealt_fx)} ${cur}`,
       small: Number(c.unspent_fx) > 0 ? `${formatQty(c.unspent_fx)} ${cur} still unspent` : `all of it, on ${c.deal_count} deal${c.deal_count === 1 ? "" : "s"}` },
     { icon: "fa-inbox", label: "Collected from clients", pct: collectedPct, tone: "bg-emerald-500",
-      big: formatINR(c.collected_inr, { decimals: 0 }),
-      small: Number(c.billed_inr) > 0 ? `of ${formatINR(c.billed_inr, { decimals: 0 })} billed` + (Number(c.uncollected_inr) > 0 ? ` · ${formatINR(c.uncollected_inr, { decimals: 0 })} still to come` : "") : "nothing billed yet" },
+      big: fmB(c.collected_inr, { decimals: 0 }),
+      small: Number(c.billed_inr) > 0 ? `of ${fmB(c.billed_inr, { decimals: 0 })} billed` + (Number(c.uncollected_inr) > 0 ? ` · ${fmB(c.uncollected_inr, { decimals: 0 })} still to come` : "") : "nothing billed yet" },
     { icon: "fa-up-long", label: "Settled back", pct: settledPct, tone: "bg-amber-500",
       big: `${formatQty(c.settled_fx)} ${cur}`,
-      small: Number(c.owed_fx) > 0 ? `${formatQty(c.owed_fx)} ${cur} still owed to ${name}` : `paid in full — ${formatINR(c.settled_inr, { decimals: 0 })}` },
+      small: Number(c.owed_fx) > 0 ? `${formatQty(c.owed_fx)} ${cur} still owed to ${name}` : `paid in full — ${fmB(c.settled_inr, { decimals: 0 })}` },
   ];
 
   return (
@@ -69,9 +70,9 @@ export function DepositorCycle({ c, name }: { c: Cycle; name: string }) {
         {c.status === "EMPTY" && <Badge tone="slate">Nothing deposited yet</Badge>}
         <span className="text-slate-600">
           {c.status === "CLOSED"
-            ? <>Every {cur} that came in has gone out, every rupee billed has come back, and {name} has been paid in full. The desk made <b>{formatINR(c.earned_inr, { decimals: 0 })}</b> out of it.</>
+            ? <>Every {cur}{T(" that came in has gone out, every rupee billed has come back, and ")}{name} has been paid in full. The desk made <b>{fmB(c.earned_inr, { decimals: 0 })}</b> out of it.</>
             : c.status === "OPEN"
-            ? <>Earned so far: <b>{formatINR(c.earned_inr, { decimals: 0 })}</b>. It becomes final when the cycle closes.</>
+            ? <>Earned so far: <b>{fmB(c.earned_inr, { decimals: 0 })}</b>. It becomes final when the cycle closes.</>
             : <>The cycle starts with a deposit.</>}
         </span>
       </div>

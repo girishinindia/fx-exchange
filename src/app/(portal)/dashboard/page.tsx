@@ -5,7 +5,8 @@ import { Badge, Card, Icon, Kpi, LinkButton, Note, PageHeader } from "@/componen
 import { getCompanyInfo } from "@/lib/company";
 import { fmtDate } from "@/lib/format";
 import { VOUCHER_TYPES } from "@/lib/ledger";
-import { formatINR, formatQty } from "@/lib/money";
+import { fmB, T, bk } from "@/lib/book";
+import { formatQty } from "@/lib/money";
 import { getPermissions } from "@/lib/permissions";
 import { requireSession, tenantOf } from "@/lib/session";
 import { withTenant } from "@/lib/db";
@@ -75,25 +76,25 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
         </>}
       />
       {typeof denied === "string" && <Note tone="rose" icon="fa-ban">You do not have permission for that page (<code>{denied}</code>).</Note>}
-      {!balanced && <Note tone="rose" icon="fa-triangle-exclamation">The books are out of balance by {formatINR(Math.abs(Number(d.tb.dr) - Number(d.tb.cr)))}. Open the trial balance and check the latest vouchers.</Note>}
+      {!balanced && <Note tone="rose" icon="fa-triangle-exclamation">The books are out of balance by {fmB(Math.abs(Number(d.tb.dr) - Number(d.tb.cr)))}. Open the trial balance and check the latest vouchers.</Note>}
       {shortfall > 0 && owed > 0 && (
         <Note tone="amber" icon="fa-triangle-exclamation">
-          We owe depositors {formatINR(owed, { decimals: 0 })} but hold only {formatINR(rupees, { decimals: 0 })} in rupees —
-          short by <b>{formatINR(shortfall, { decimals: 0 })}</b>. Collect from clients before settling.
+          We owe depositors {fmB(owed, { decimals: 0 })} but hold only {fmB(rupees, { decimals: 0 })}{T(" in rupees — ")}
+          short by <b>{fmB(shortfall, { decimals: 0 })}</b>. Collect from clients before settling.
         </Note>
       )}
       {short.length > 0 && (
         <Note tone="amber" icon="fa-scale-unbalanced">
-          Promised to clients but not held: {short.map((c) => `${c.currency} ${c.short.toLocaleString("en-IN", { maximumFractionDigits: 4 })}`).join(", ")}.
+          Promised to clients but not held: {short.map((c) => `${c.currency} ${c.short.toLocaleString(bk().isINR ? "en-IN" : "en-US", { maximumFractionDigits: 4 })}`).join(", ")}.
           Buy the currency before delivering.
         </Note>
       )}
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Kpi label="We owe depositors" value={formatINR(owed, { decimals: 0 })} sub="rupees still to be settled" icon="fa-hand-holding-dollar" tone="rose" />
-        <Kpi label="Clients owe us" value={formatINR(collect, { decimals: 0 })} sub="rupees still to be collected" icon="fa-file-invoice" tone="amber" />
-        <Kpi label="Rupees in hand" value={formatINR(rupees, { decimals: 0 })} sub="cash and bank, INR only" icon="fa-indian-rupee-sign" tone="sky" />
-        <Kpi label="Profit so far" value={formatINR(profit, { decimals: 0 })} sub={`margin ${formatINR(d.totals.margin, { decimals: 0 })} − expenses ${formatINR(d.totals.expenses, { decimals: 0 })}`} icon="fa-coins" tone="emerald" />
+        <Kpi label="We owe depositors" value={fmB(owed, { decimals: 0 })} sub={T("rupees still to be settled")} icon="fa-hand-holding-dollar" tone="rose" />
+        <Kpi label="Clients owe us" value={fmB(collect, { decimals: 0 })} sub={T("rupees still to be collected")} icon="fa-file-invoice" tone="amber" />
+        <Kpi label={T("Rupees in hand")} value={fmB(rupees, { decimals: 0 })} sub={`cash and bank, ${company.baseCurrency} only`} icon={bk().isINR ? "fa-indian-rupee-sign" : "fa-coins"} tone="sky" />
+        <Kpi label="Profit so far" value={fmB(profit, { decimals: 0 })} sub={`margin ${fmB(d.totals.margin, { decimals: 0 })} − expenses ${fmB(d.totals.expenses, { decimals: 0 })}`} icon="fa-coins" tone="emerald" />
       </div>
 
       <div className="grid xl:grid-cols-3 gap-6 items-start">
@@ -101,7 +102,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
           actions={<LinkButton href="/reports/currencyposition" variant="ghost">Position</LinkButton>}>
           <table className="w-full text-sm">
             <thead className="bg-sky-50/70">
-              <tr>{["Currency", "Held", "Value (₹)"].map((h, i) => <th key={h} className={`px-4 py-2 text-xs font-semibold uppercase text-slate-500 ${i ? "text-right" : "text-left"}`}>{h}</th>)}</tr>
+              <tr>{["Currency", "Held", T("Value (₹)")].map((h, i) => <th key={h} className={`px-4 py-2 text-xs font-semibold uppercase text-slate-500 ${i ? "text-right" : "text-left"}`}>{h}</th>)}</tr>
             </thead>
             <tbody>
               {d.cash.filter((c) => Number(c.balance_fx) !== 0 || c.currency_code.trim() === company.baseCurrency).map((c) => {
@@ -110,9 +111,9 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
                 const isBase = c.currency_code.trim() === company.baseCurrency;
                 return (
                   <tr key={c.code} className="border-t border-sky-50">
-                    <td className="px-4 py-2 font-medium">{isBase ? `₹ ${c.name.replace(/ — .*$/, "")}` : c.currency_code.trim()}</td>
+                    <td className="px-4 py-2 font-medium">{isBase ? `${bk().sign} ${c.name.replace(/ — .*$/, "")}` : c.currency_code.trim()}</td>
                     <td className="px-4 py-2 text-right tabular-nums">{isBase ? <span className="text-slate-300">—</span> : formatQty(c.balance_fx, 2)}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{formatINR(c.balance_inr, { decimals: 0 })}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{fmB(c.balance_inr, { decimals: 0 })}</td>
                   </tr>
                 );
               })}
@@ -123,7 +124,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
 
         <Card title="Where the money stands" icon="fa-scale-balanced" className="xl:col-span-2">
           <BarChart
-            title="Rupees"
+            title={T("Rupees")}
             data={[
               { label: "In hand", value: rupees },
               { label: "To collect", value: collect },
@@ -153,9 +154,9 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
                   <tr key={c.party_id} className="border-t border-sky-50 hover:bg-sky-50/50">
                     <td className="px-4 py-2.5"><Link href={`/parties/${c.party_id}`} className="font-medium text-sky-700">{c.full_name}</Link></td>
                     <td className="px-4 py-2.5 text-right tabular-nums">{Number(c.unspent_fx) ? `${formatQty(c.unspent_fx)} ${c.currency}` : <span className="text-slate-300">—</span>}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{Number(c.uncollected_inr) ? formatINR(c.uncollected_inr, { decimals: 0 }) : <span className="text-slate-300">—</span>}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">{Number(c.uncollected_inr) ? fmB(c.uncollected_inr, { decimals: 0 }) : <span className="text-slate-300">—</span>}</td>
                     <td className="px-4 py-2.5 text-right tabular-nums">{Number(c.owed_fx) ? `${formatQty(c.owed_fx)} ${c.currency}` : <span className="text-slate-300">—</span>}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums text-emerald-700">{formatINR(c.earned_inr, { decimals: 0 })}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums text-emerald-700">{fmB(c.earned_inr, { decimals: 0 })}</td>
                   </tr>
                 ))}
               </tbody>
@@ -171,7 +172,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
         <div className="overflow-x-auto">
           <table className="w-full text-sm whitespace-nowrap">
             <thead className="bg-sky-50/70">
-              <tr>{["Voucher", "Date", "Type", "Party", "Amount (₹)", "By"].map((h, i) => (
+              <tr>{["Voucher", "Date", "Type", "Party", T("Amount (₹)"), "By"].map((h, i) => (
                 <th key={h} className={`px-4 py-2 text-xs font-semibold uppercase text-slate-500 ${i === 4 ? "text-right" : "text-left"}`}>{h}</th>
               ))}</tr>
             </thead>
@@ -187,7 +188,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
                   <td className="px-4 py-2 text-slate-600">{fmtDate(v.voucher_date)}</td>
                   <td className="px-4 py-2"><Badge tone={v.voucher_type === "DEAL" ? "violet" : "sky"}>{VOUCHER_TYPES[v.voucher_type]}</Badge></td>
                   <td className="px-4 py-2">{v.party_name ?? <span className="text-slate-400">—</span>}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{formatINR(v.total_inr, { decimals: 0 })}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{fmB(v.total_inr, { decimals: 0 })}</td>
                   <td className="px-4 py-2 text-slate-600">{v.created_by_name?.split(" ")[0]}</td>
                 </tr>
               ))}
@@ -195,7 +196,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
           </table>
         </div>
       </Card>
-      <p className="text-xs text-slate-500"><Icon name="fa-circle-check" className="mr-1 text-emerald-600" />Books balance: debits {formatINR(d.tb.dr)} = credits {formatINR(d.tb.cr)}.</p>
+      <p className="text-xs text-slate-500"><Icon name="fa-circle-check" className="mr-1 text-emerald-600" />Books balance: debits {fmB(d.tb.dr)} = credits {fmB(d.tb.cr)}.</p>
     </>
   );
 }

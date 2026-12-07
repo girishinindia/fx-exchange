@@ -6,6 +6,7 @@ import { z } from "zod";
 import { checkbox, decimalStr, fieldErrors, optText, runAction, type ActionState } from "@/lib/action";
 import { requireSession } from "@/lib/session";
 import { postPayout, postReceipt } from "@/server/services/clients";
+import { T } from "@/lib/book";
 
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date");
 
@@ -74,8 +75,8 @@ export async function postReceiptAction(_p: ActionState, fd: FormData): Promise<
     revalidatePath("/settlements");
     revalidatePath("/dashboard");
     target = `/vouchers/${posted.id}`;
-    const advance = Number(posted.advanceInr) > 0 ? ` ₹${posted.advanceInr} of it is an advance.` : "";
-    return { ok: true, message: `${posted.voucherNo}. Still owed: ₹${Math.max(Number(posted.nowOwed), 0).toFixed(2)}.${advance}` };
+    const advance = Number(posted.advanceInr) > 0 ? T(` ₹${posted.advanceInr} of it is an advance.`) : "";
+    return { ok: true, message: T(`${posted.voucherNo}. Still owed: ₹${Math.max(Number(posted.nowOwed), 0).toFixed(2)}.${advance}`) };
   });
   if (res.ok && target) redirect(target);
   return res;

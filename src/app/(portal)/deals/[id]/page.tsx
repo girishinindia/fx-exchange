@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Card, Icon, Kpi, LinkButton, Note, PageHeader } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
-import { formatINR, formatQty , formatRate } from "@/lib/money";
+import { fmB, T } from "@/lib/book";
+import { formatQty, formatRate } from "@/lib/money";
 import { requirePermission } from "@/lib/permissions";
 import { getDeal } from "@/server/services/deals";
 
@@ -31,16 +32,16 @@ export default async function DealPage({ params }: PageProps<"/deals/[id]">) {
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Kpi label="Client gets" value={`${formatQty(d.fx_amount)} ${d.fx_currency}`} sub={`at ${formatRate(d.fx_to_inr_rate)} per ${d.fx_currency}`} icon="fa-arrow-right-from-bracket" tone="sky" />
-        <Kpi label="Client is billed" value={formatINR(d.billed_inr, { decimals: 0 })} sub="rupees owed to us" icon="fa-file-invoice" tone="amber" />
-        <Kpi label="It cost us" value={formatINR(d.src_cost_inr, { decimals: 0 })}
+        <Kpi label="Client is billed" value={fmB(d.billed_inr, { decimals: 0 })} sub={T("rupees owed to us")} icon="fa-file-invoice" tone="amber" />
+        <Kpi label="It cost us" value={fmB(d.src_cost_inr, { decimals: 0 })}
           sub={`${formatQty(d.src_amount)} ${d.src_currency}${d.average_cost_rate ? ` at ${formatRate(d.average_cost_rate)}` : ""}`} icon="fa-cart-shopping" tone="slate" />
-        <Kpi label={margin < 0 ? "Loss" : "Margin"} value={formatINR(Math.abs(margin), { decimals: 0 })}
+        <Kpi label={margin < 0 ? "Loss" : "Margin"} value={fmB(Math.abs(margin), { decimals: 0 })}
           sub={d.margin_pct ? `${Number(d.margin_pct).toFixed(2)}% of cost` : "billing − cost"} icon="fa-coins" tone={margin < 0 ? "rose" : "emerald"} />
       </div>
 
       {margin < 0 && (
         <Note tone="rose" icon="fa-arrow-trend-down">
-          This deal sold below cost. {formatINR(Math.abs(margin))} sits in Exchange Loss.
+          This deal sold below cost. {fmB(Math.abs(margin))} sits in Exchange Loss.
         </Note>
       )}
 
@@ -55,7 +56,7 @@ export default async function DealPage({ params }: PageProps<"/deals/[id]">) {
                 <th className="px-3 py-2 text-left font-semibold">Depositor</th>
                 <th className="px-3 py-2 text-right font-semibold">Taken</th>
                 <th className="px-3 py-2 text-right font-semibold">Its rate</th>
-                <th className="px-3 py-2 text-right font-semibold">Cost (₹)</th>
+                <th className="px-3 py-2 text-right font-semibold">{T("Cost (₹)")}</th>
               </tr>
             </thead>
             <tbody>
@@ -66,7 +67,7 @@ export default async function DealPage({ params }: PageProps<"/deals/[id]">) {
                   <td className="px-3 py-2 text-slate-600">{f.depositor_name}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatQty(f.fx_allocated)} {d.src_currency}</td>
                   <td className="px-3 py-2 text-right tabular-nums text-slate-600">{formatRate(f.manual_rate)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{formatINR(f.cost_inr)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmB(f.cost_inr)}</td>
                 </tr>
               ))}
             </tbody>
@@ -75,7 +76,7 @@ export default async function DealPage({ params }: PageProps<"/deals/[id]">) {
                 <td colSpan={3} className="px-3 py-2 text-right text-slate-600">{funding.length} deposit{funding.length === 1 ? "" : "s"}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{formatQty(d.src_amount)} {d.src_currency}</td>
                 <td className="px-3 py-2" />
-                <td className="px-3 py-2 text-right tabular-nums">{formatINR(d.src_cost_inr)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{fmB(d.src_cost_inr)}</td>
               </tr>
             </tfoot>
           </table>
@@ -84,10 +85,10 @@ export default async function DealPage({ params }: PageProps<"/deals/[id]">) {
 
       <Card title="The arithmetic" icon="fa-calculator">
         <div className="space-y-2 text-sm">
-          <Line label={`${formatQty(d.fx_amount)} ${d.fx_currency} × ${Number(d.fx_to_inr_rate).toFixed(6)}`} value={formatINR(d.billed_inr)} note="what the client owes us" />
-          <Line label={`${formatQty(d.src_amount)} ${d.src_currency} at what each deposit cost`} value={`− ${formatINR(d.src_cost_inr)}`} note="what the currency cost us" />
+          <Line label={`${formatQty(d.fx_amount)} ${d.fx_currency} × ${Number(d.fx_to_inr_rate).toFixed(6)}`} value={fmB(d.billed_inr)} note="what the client owes us" />
+          <Line label={`${formatQty(d.src_amount)} ${d.src_currency} at what each deposit cost`} value={`− ${fmB(d.src_cost_inr)}`} note="what the currency cost us" />
           <div className="border-t border-slate-200 pt-2">
-            <Line label={margin < 0 ? "Loss on this deal" : "Margin on this deal"} value={formatINR(margin)} strong note={`1 ${d.src_currency} became ${Number(d.src_to_fx_rate).toFixed(6)} ${d.fx_currency}`} />
+            <Line label={margin < 0 ? "Loss on this deal" : "Margin on this deal"} value={fmB(margin)} strong note={`1 ${d.src_currency} became ${Number(d.src_to_fx_rate).toFixed(6)} ${d.fx_currency}`} />
           </div>
         </div>
       </Card>

@@ -3,7 +3,8 @@ import Link from "next/link";
 import { Card, Icon, Kpi, LinkButton, Note } from "@/components/ui";
 import { getCompanyInfo } from "@/lib/company";
 import { todayISO } from "@/lib/format";
-import { formatINR, formatQty } from "@/lib/money";
+import { fmB } from "@/lib/book";
+import { formatQty } from "@/lib/money";
 import { getPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { todo } from "@/server/services/counter";
@@ -38,12 +39,12 @@ export default async function SimpleHome() {
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-3">
-        <Kpi label="Cash in hand" value={formatINR(cashInr, { decimals: 0 })} icon="fa-wallet" tone="sky"
+        <Kpi label="Cash in hand" value={fmB(cashInr, { decimals: 0 })} icon="fa-wallet" tone="sky"
              sub={held.length ? `+ ${held.map((c) => `${formatQty(c.balance_fx)} ${c.currency_code.trim()}`).join(" · ")}` : "no foreign currency held"} />
-        <Kpi label="Clients owe us" value={formatINR(d.totals.to_collect, { decimals: 0 })} icon="fa-inbox" tone="emerald"
+        <Kpi label="Clients owe us" value={fmB(d.totals.to_collect, { decimals: 0 })} icon="fa-inbox" tone="emerald"
              sub={`${open.items.filter((i) => i.kind === "COLLECT").length} client${open.items.filter((i) => i.kind === "COLLECT").length === 1 ? "" : "s"} still to pay`} />
         <Kpi label="We owe depositors" value={owedFx ? `${formatQty(owedFx)} ${company.primaryCurrency}` : "—"} icon="fa-hand-holding-dollar" tone="amber"
-             sub={owedFx ? `carried at ${formatINR(d.totals.owed_to_depositors, { decimals: 0 })}` : "everybody is settled"} />
+             sub={owedFx ? `carried at ${fmB(d.totals.owed_to_depositors, { decimals: 0 })}` : "everybody is settled"} />
       </div>
 
       <BigButtons canSell={perms.has("deal.manage")} canBuy={perms.has("voucher.create")} />
@@ -61,7 +62,7 @@ export default async function SimpleHome() {
             {recent.rows.map((v) => (
               <li key={v.id} className="flex items-center justify-between px-4 py-2.5 text-sm">
                 <Link href={`/vouchers/${v.id}`} className="font-medium text-slate-800 hover:text-sky-700">{v.voucher_no}{v.party_name ? ` · ${v.party_name}` : ""}</Link>
-                <span className="tabular-nums text-slate-600">{formatINR(v.total_inr, { decimals: 0 })}</span>
+                <span className="tabular-nums text-slate-600">{fmB(v.total_inr, { decimals: 0 })}</span>
               </li>
             ))}
           </ul>

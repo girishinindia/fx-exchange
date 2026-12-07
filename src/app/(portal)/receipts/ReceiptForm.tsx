@@ -5,7 +5,7 @@ import { postReceiptAction } from "@/app/actions/clients";
 import { useFormAction } from "@/components/useFormAction";
 import { Field, Icon, Note, SelectField } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
-import { formatINR } from "@/lib/money";
+import { useBook } from "@/components/book";
 
 export type ClientOwing = { party_id: string; full_name: string; party_code: string; receivable_inr: string };
 
@@ -22,6 +22,7 @@ export function ReceiptForm({
   cashAccounts: { code: string; name: string; balance_inr: string }[];
   baseCurrency: string; today: string; preselect?: string;
 }) {
+  const B = useBook();
   const [state, onSubmit, pending] = useFormAction<ActionState>(postReceiptAction, {});
   const [clientId, setClientId] = useState(preselect ?? "");
   const [amount, setAmount] = useState("");
@@ -46,7 +47,7 @@ export function ReceiptForm({
             <option value="">Choose the client…</option>
             {clients.map((c) => (
               <option key={c.party_id} value={c.party_id}>
-                {c.full_name} — {Number(c.receivable_inr) > 0 ? `${formatINR(c.receivable_inr, { decimals: 0 })} owed` : "nothing owed"}
+                {c.full_name} — {Number(c.receivable_inr) > 0 ? `${B.fm(c.receivable_inr, { decimals: 0 })} owed` : "nothing owed"}
               </option>
             ))}
           </select>
@@ -57,12 +58,12 @@ export function ReceiptForm({
       {chosen && (
         <div className="grid sm:grid-cols-3 gap-3 rounded-xl border border-sky-100 bg-sky-50/60 px-4 py-3 text-sm">
           <div><div className="text-xs uppercase tracking-wide text-slate-500">They owe</div>
-            <div className="text-lg font-semibold tabular-nums text-slate-800">{formatINR(owed)}</div></div>
+            <div className="text-lg font-semibold tabular-nums text-slate-800">{B.fm(owed)}</div></div>
           <div><div className="text-xs uppercase tracking-wide text-slate-500">Taking now</div>
-            <div className="text-lg font-semibold tabular-nums text-sky-800">{formatINR(taking)}</div></div>
+            <div className="text-lg font-semibold tabular-nums text-sky-800">{B.fm(taking)}</div></div>
           <div><div className="text-xs uppercase tracking-wide text-slate-500">{extra > 0 ? "Advance" : "Still owed after"}</div>
             <div className={`text-lg font-semibold tabular-nums ${extra > 0 ? "text-amber-700" : "text-slate-800"}`}>
-              {formatINR(extra > 0 ? extra : Math.max(left, 0))}
+              {B.fm(extra > 0 ? extra : Math.max(left, 0))}
             </div></div>
         </div>
       )}
@@ -74,7 +75,7 @@ export function ReceiptForm({
             <button type="button" onClick={() => setAmount(owed.toFixed(2))} className="text-xs font-medium text-sky-700 hover:underline">All of it</button>
           ) : undefined} />
         <SelectField label="Into" name="accountCode"
-          options={cashAccounts.map((a) => ({ value: a.code, label: `${a.name} — ${formatINR(a.balance_inr, { decimals: 0 })}` }))} />
+          options={cashAccounts.map((a) => ({ value: a.code, label: `${a.name} — ${B.fm(a.balance_inr, { decimals: 0 })}` }))} />
         <Field label="Reference no." name="referenceNo" placeholder="NEFT / cheque number" />
       </div>
       <Field label="Narration" name="narration" placeholder="Anything worth remembering about this receipt" />
@@ -83,7 +84,7 @@ export function ReceiptForm({
         <label className={`flex items-start gap-3 rounded-xl border px-4 py-3 text-sm ${advance ? "border-amber-200 bg-amber-50" : "border-rose-200 bg-rose-50"}`}>
           <input type="checkbox" name="allowAdvance" checked={advance} onChange={(e) => setAdvance(e.target.checked)} className="mt-0.5 rounded border-slate-300" />
           <span>
-            <b>{formatINR(extra)} more than {chosen?.full_name} owes.</b> Tick this only if they really have paid in
+            <b>{B.fm(extra)} more than {chosen?.full_name} owes.</b> Tick this only if they really have paid in
             advance — it will sit on their ledger as a credit until the next deal. Otherwise check the amount.
           </span>
         </label>
@@ -94,7 +95,7 @@ export function ReceiptForm({
           className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
           <Icon name={pending ? "fa-spinner fa-spin" : "fa-inbox"} />Record the receipt
         </button>
-        <span className="text-xs text-slate-500">These rupees are what settles the depositors.</span>
+        <span className="text-xs text-slate-500">{B.txt("These rupees are what settles the depositors.")}</span>
       </div>
     </form>
   );

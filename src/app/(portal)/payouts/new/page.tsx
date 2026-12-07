@@ -6,6 +6,7 @@ import { requirePermission } from "@/lib/permissions";
 import { tenantOf } from "@/lib/session";
 import { currencyDue } from "@/server/services/deals";
 import { PayoutForm, type CashRow } from "../PayoutForm";
+import { T } from "@/lib/book";
 
 export const metadata: Metadata = { title: "Hand currency over" };
 
@@ -44,7 +45,7 @@ export default async function NewPayoutPage({ searchParams }: PageProps<"/payout
       <p className="text-xs text-slate-500">
         <Icon name="fa-circle-info" className="mr-1" />
         The books refuse more than the client is owed, and more than the company actually holds in that currency.
-        The rupees the client owes are a separate debt — they arrive on the receipts screen.
+        {T(" The rupees the client owes are a separate debt — they arrive on the receipts screen.")}
       </p>
     </>
   );

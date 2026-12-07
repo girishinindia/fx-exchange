@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Icon, cn } from "@/components/ui";
-import { formatINR } from "@/lib/money";
+import { useBook } from "@/components/book";
 import { SIDE_LABEL } from "@/lib/opening-lines";
 
 type Row = { key: number; currency: string; side: "DR" | "CR"; amount: string; rate: string; handOver: boolean };
@@ -30,6 +30,7 @@ export function OpeningLinesEditor({ baseCurrency, currencies, compact = false }
   currencies: string[];
   compact?: boolean;
 }) {
+  const B = useBook();
   const all = [baseCurrency, ...currencies.filter((c) => c !== baseCurrency)];
   const [seq, setSeq] = useState(1);
   const [rows, setRows] = useState<Row[]>([{ key: 0, currency: baseCurrency, side: "DR", amount: "", rate: "", handOver: false }]);
@@ -61,8 +62,8 @@ export function OpeningLinesEditor({ baseCurrency, currencies, compact = false }
             <th className={cn(head, "w-24 text-left")}>Currency</th>
             <th className={cn(head, "w-44 text-left")}>Dr / Cr</th>
             <th className={cn(head, "text-right")}>Amount</th>
-            <th className={cn(head, "w-28 text-right")}>Rate ₹</th>
-            <th className={cn(head, "w-28 text-right")}>₹ value</th>
+            <th className={cn(head, "w-28 text-right")}>{B.txt("Rate ₹")}</th>
+            <th className={cn(head, "w-28 text-right")}>{B.txt("₹ value")}</th>
             <th className="w-8" />
           </tr>
         </thead>
@@ -94,17 +95,17 @@ export function OpeningLinesEditor({ baseCurrency, currencies, compact = false }
                   )}
                 </td>
                 <td className="px-1 py-1">
-                  <input name={`line.${i}.amount`} inputMode="decimal" value={r.amount} placeholder={rupees ? "₹" : "units"}
+                  <input name={`line.${i}.amount`} inputMode="decimal" value={r.amount} placeholder={rupees ? B.txt("₹") : "units"}
                     onChange={(e) => set(r.key, { amount: e.target.value })} className={box} aria-label="Amount" />
                 </td>
                 <td className="px-1 py-1">
                   {rupees ? <div className="py-1.5 text-right text-slate-300">—</div> : (
-                    <input name={`line.${i}.rate`} inputMode="decimal" value={r.rate} placeholder="rate ₹"
-                      onChange={(e) => set(r.key, { rate: e.target.value })} className={rateBox} aria-label="Rate in rupees" />
+                    <input name={`line.${i}.rate`} inputMode="decimal" value={r.rate} placeholder={B.txt("rate ₹")}
+                      onChange={(e) => set(r.key, { rate: e.target.value })} className={rateBox} aria-label={B.txt("Rate in rupees")} />
                   )}
                 </td>
                 <td className="px-2 py-1.5 text-right text-sm tabular-nums text-slate-700">
-                  {v ? formatINR(v) : <span className="text-slate-300">—</span>}
+                  {v ? B.fm(v) : <span className="text-slate-300">—</span>}
                 </td>
                 <td className="px-1 py-1 text-center">
                   {rows.length > 1 && (
@@ -128,11 +129,11 @@ export function OpeningLinesEditor({ baseCurrency, currencies, compact = false }
               )}
             </td>
             <td colSpan={2} className="px-2 pt-2 text-right text-xs text-slate-500">
-              Dr {formatINR(dr)} · Cr {formatINR(cr)}
+              Dr {B.fm(dr)} · Cr {B.fm(cr)}
             </td>
             <td className="whitespace-nowrap px-2 pt-2 text-right text-sm font-bold tabular-nums">
               {net === 0 ? <span className="text-slate-400">—</span>
-                : <span className={net > 0 ? "text-sky-800" : "text-amber-800"}>{formatINR(Math.abs(net))} {net > 0 ? "Dr" : "Cr"}</span>}
+                : <span className={net > 0 ? "text-sky-800" : "text-amber-800"}>{B.fm(Math.abs(net))} {net > 0 ? "Dr" : "Cr"}</span>}
             </td>
             <td />
           </tr>

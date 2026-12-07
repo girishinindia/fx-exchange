@@ -5,7 +5,8 @@ import { postSettlementAction } from "@/app/actions/deposits";
 import { useFormAction } from "@/components/useFormAction";
 import { Field, Icon, Note, SelectField } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
-import { formatINR, formatQty, formatRate } from "@/lib/money";
+import { useBook } from "@/components/book";
+import { formatQty, formatRate } from "@/lib/money";
 import type { DepositorOpt } from "../deposits/DepositForm";
 
 const n = (v: string) => (v && !Number.isNaN(Number(v)) ? Number(v) : 0);
@@ -29,6 +30,7 @@ export function SettlementForm({
   cashAccounts: { code: string; name: string; balance_inr: string }[];
   baseCurrency: string; today: string; rupeesInHand: string; preselect?: string;
 }) {
+  const B = useBook();
   const [state, onSubmit, pending] = useFormAction<ActionState>(postSettlementAction, {});
   const [depositorId, setDepositorId] = useState(preselect ?? "");
   const [amount, setAmount] = useState("");
@@ -89,8 +91,8 @@ export function SettlementForm({
             <div className="text-lg font-semibold tabular-nums text-sky-800">{formatQty(payingFx)} {currency}</div>
           </div>
           <div>
-            <div className="text-xs uppercase tracking-wide text-slate-500">Rupees out</div>
-            <div className="text-lg font-semibold tabular-nums text-sky-800">{formatINR(payingInr)}</div>
+            <div className="text-xs uppercase tracking-wide text-slate-500">{B.txt("Rupees out")}</div>
+            <div className="text-lg font-semibold tabular-nums text-sky-800">{B.fm(payingInr)}</div>
           </div>
           <div>
             <div className="text-xs uppercase tracking-wide text-slate-500">Still owed after</div>
@@ -115,16 +117,16 @@ export function SettlementForm({
             hint={carriedAt > 0 ? `Carried at ${formatRate(carriedAt)}. Nothing is taken from the deposit — type what you agreed.` : undefined} />
         )}
         <SelectField label="Paid from" name="accountCode"
-          options={cashAccounts.map((a) => ({ value: a.code, label: `${a.name} — ${formatINR(a.balance_inr, { decimals: 0 })}` }))}
-          hint={`${formatINR(rupeesInHand, { decimals: 0 })} in hand altogether`} />
+          options={cashAccounts.map((a) => ({ value: a.code, label: `${a.name} — ${B.fm(a.balance_inr, { decimals: 0 })}` }))}
+          hint={`${B.fm(rupeesInHand, { decimals: 0 })} in hand altogether`} />
       </div>
 
       {!inRupees && payingFx > 0 && agreed > 0 && Math.abs(moved) > 1 && (
         <Note tone={moved > 0 ? "emerald" : "amber"} icon={moved > 0 ? "fa-arrow-trend-up" : "fa-arrow-trend-down"}>
-          You are releasing {formatINR(releasing)} of the promise and paying {formatINR(payingInr)}.{" "}
+          You are releasing {B.fm(releasing)} of the promise and paying {B.fm(payingInr)}.{" "}
           {moved > 0
-            ? <>The rate has moved your way — <b>{formatINR(moved)}</b> goes to FX Margin.</>
-            : <>The rate has moved against you — <b>{formatINR(-moved)}</b> goes to Exchange Loss.</>}
+            ? <>The rate has moved your way — <b>{B.fm(moved)}</b> goes to FX Margin.</>
+            : <>The rate has moved against you — <b>{B.fm(-moved)}</b> goes to Exchange Loss.</>}
         </Note>
       )}
 
@@ -134,7 +136,7 @@ export function SettlementForm({
       </div>
 
       {tooMuch && <Note tone="amber" icon="fa-triangle-exclamation">That is more than we owe {chosen?.full_name}. Reduce it to {formatQty(owedFx)} {currency} or less.</Note>}
-      {!tooMuch && noCash && <Note tone="amber" icon="fa-triangle-exclamation">Only {formatINR(rupeesInHand)} in hand. Collect from clients before settling this much.</Note>}
+      {!tooMuch && noCash && <Note tone="amber" icon="fa-triangle-exclamation">Only {B.fm(rupeesInHand)} in hand. Collect from clients before settling this much.</Note>}
 
       <div className="flex flex-wrap items-center gap-3">
         <button type="submit" disabled={pending || payingFx <= 0 || !depositorId || tooMuch || noCash || needRate}

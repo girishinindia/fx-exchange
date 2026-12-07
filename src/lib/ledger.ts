@@ -82,7 +82,11 @@ export function balanceLabel(balanceInr: number, kind: "CLIENT" | "DEPOSITOR"): 
 // A party can be on up to three accounts — rupees they owe us, currency we owe them as a client,
 // and what we owe them as a depositor. They are separate balances and are never added together.
 
-/** Which of a party's accounts a ledger line is on, in the desk's words. */
+/**
+ * Which of a party's accounts a ledger line is on, in the desk's words.
+ * This file is shared with the browser, so the wording is written for rupees and the page that
+ * draws it says it in the book currency (T() on the server, B.txt() in the browser).
+ */
 export function partyAccountLabel(group: string): string {
   if (group === "RECEIVABLE") return "Rupees owed";
   if (group === "CURRENCY_PAYABLE") return "Currency owed";

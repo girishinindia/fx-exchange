@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Card, Icon, LinkButton, Note, PageHeader } from "@/components/ui";
 import { getCompanyInfo } from "@/lib/company";
 import { fmtDate, fyStartISO, todayISO } from "@/lib/format";
-import { formatINR } from "@/lib/money";
+import { fmB, T } from "@/lib/book";
 import { getPermissions } from "@/lib/permissions";
 import { runReport } from "@/lib/report-access";
 import { CA_PACK, REPORTS } from "@/lib/reports";
@@ -67,10 +67,10 @@ export default async function CaPackPage({ searchParams }: PageProps<"/reports/c
 
       <div className="grid sm:grid-cols-3 gap-4">
         <Check ok={balanced} label="The books balance"
-          value={balanced ? formatINR(tb?.result?.totals?.debit ?? 0, { decimals: 0 }) : "Out of balance"}
+          value={balanced ? fmB(tb?.result?.totals?.debit ?? 0, { decimals: 0 }) : "Out of balance"}
           sub={balanced ? "debits equal credits" : "check the latest vouchers"} />
         <Check ok={Number(profit) >= 0} label={Number(profit) < 0 ? "Loss for the period" : "Profit for the period"}
-          value={formatINR(Math.abs(Number(profit)), { decimals: 0 })} sub="earned minus spent" neutral />
+          value={fmB(Math.abs(Number(profit)), { decimals: 0 })} sub="earned minus spent" neutral />
         <Check ok={sheetOk} label="Balance sheet"
           value={sheetOk ? "Square" : "Out of balance"}
           sub={sheetOk ? "holdings equal what is owed plus own funds" : "check the latest vouchers"} />
@@ -92,7 +92,7 @@ export default async function CaPackPage({ searchParams }: PageProps<"/reports/c
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sky-50 text-xs font-semibold text-sky-700">{i + 1}</span>
                 <Icon name={def.icon} className="text-sky-500" />
                 <span className="min-w-[10rem] font-medium text-slate-800">{def.title}</span>
-                <span className="flex-1 text-sm text-slate-500">{def.description}</span>
+                <span className="flex-1 text-sm text-slate-500">{T(def.description)}</span>
                 <Link href={`/reports/${key}?${qs}`} className="text-sm font-medium text-sky-700 hover:underline">Open</Link>
               </li>
             );

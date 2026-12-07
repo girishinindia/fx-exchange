@@ -3,6 +3,7 @@ import { withTenant } from "@/lib/db";
 import { getPermissions } from "@/lib/permissions";
 import { tenantOf, type Session } from "@/lib/session";
 import { OPENING_REF_PREFIX } from "@/server/party-opening-core";
+import { T, bk } from "@/lib/book";
 
 /**
  * The opening balance sheet: everything the books started with, Dr against Cr, and the
@@ -47,7 +48,7 @@ type Raw = {
 
 /** 101.200000 → "101.20", 15.330000 → "15.33", 86.083942 → "86.083942" */
 const fmtRate = (v: string) => { const [i, f = ""] = v.split("."); const t = f.replace(/0+$/, ""); return `${i}.${t.length >= 2 ? t : t.padEnd(2, "0")}`; };
-const fmtQty = (v: string) => Number(v).toLocaleString("en-IN", { maximumFractionDigits: 4, minimumFractionDigits: 2 });
+const fmtQty = (v: string) => Number(v).toLocaleString(bk().isINR ? "en-IN" : "en-US", { maximumFractionDigits: 4, minimumFractionDigits: 2 });
 
 function labelOf(r: Raw, base: string): { label: string; detail: string | null } {
   const who = r.names ? (r.parties > 3 ? `${r.parties} parties` : r.names) : null;
@@ -56,8 +57,8 @@ function labelOf(r: Raw, base: string): { label: string; detail: string | null }
   switch (`${r.account_group}:${r.dc}`) {
     case "CASH_BANK:D": return { label: r.name, detail: qty };
     case "CASH_BANK:C": return { label: `${r.name} (overdrawn)`, detail: qty };
-    case "RECEIVABLE:D": return { label: "Parties owe us — rupees", detail: who };
-    case "RECEIVABLE:C": return { label: "Clients paid ahead — rupees", detail: who };
+    case "RECEIVABLE:D": return { label: T("Parties owe us — rupees"), detail: who };
+    case "RECEIVABLE:C": return { label: T("Clients paid ahead — rupees"), detail: who };
     case "PAYABLE:D": return { label: `Parties owe us — ${r.currency}`, detail: [qty, who].filter(Boolean).join(" · ") };
     case "PAYABLE:C": return { label: `Depositors — we owe ${r.currency}`, detail: [qty, who].filter(Boolean).join(" · ") };
     case "CURRENCY_PAYABLE:C": return { label: `Currency to hand over — ${r.currency}`, detail: [qty, who].filter(Boolean).join(" · ") };

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { decimalStr, fieldErrors, optText, runAction, type ActionState } from "@/lib/action";
 import { requireSession } from "@/lib/session";
 import { postDeal, type FundingSlice } from "@/server/services/deals";
+import { T } from "@/lib/book";
 
 const Deal = z.object({
   clientId: z.coerce.number().int().positive("Choose the client"),
@@ -63,7 +64,7 @@ export async function postDealAction(_p: ActionState, fd: FormData): Promise<Act
       ok: true,
       message: posted.duplicate
         ? `Already booked as ${posted.voucherNo}.`
-        : `Booked ${posted.voucherNo} — margin ₹${posted.marginInr}.`,
+        : T(`Booked ${posted.voucherNo} — margin ₹${posted.marginInr}.`),
     };
   });
   if (res.ok && target) redirect(target);

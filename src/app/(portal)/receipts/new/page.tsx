@@ -7,6 +7,7 @@ import { requirePermission } from "@/lib/permissions";
 import { tenantOf } from "@/lib/session";
 import { clientPositions } from "@/server/services/clients";
 import { ReceiptForm } from "../ReceiptForm";
+import { T } from "@/lib/book";
 
 export const metadata: Metadata = { title: "Record a receipt" };
 
@@ -50,7 +51,7 @@ export default async function NewReceiptPage({ searchParams }: PageProps<"/recei
       )}
       <p className="text-xs text-slate-500">
         <Icon name="fa-circle-info" className="mr-1" />
-        These rupees are what the depositors are settled with. Once they are in, the cycle closes on the settlements screen.
+        {T("These rupees are what the depositors are settled with. Once they are in, the cycle closes on the settlements screen.")}
       </p>
     </>
   );

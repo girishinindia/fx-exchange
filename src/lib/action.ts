@@ -1,6 +1,7 @@
 import "server-only";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
+import { withBook } from "@/lib/book";
 import { PermissionError } from "@/lib/permissions";
 
 /** Standard result of every form server action. */
@@ -25,11 +26,15 @@ export function actionError(e: unknown): ActionState {
 }
 
 export async function runAction(fn: () => Promise<ActionState>): Promise<ActionState> {
-  try {
-    return await fn();
-  } catch (e) {
-    return actionError(e);
-  }
+  // withBook: the action gets its own book-currency slot, which requireSession() fills, so a
+  // message like "worth ₹17,20,000.00" is written in this company's currency (lib/book.ts)
+  return withBook(async () => {
+    try {
+      return await fn();
+    } catch (e) {
+      return actionError(e);
+    }
+  });
 }
 
 /** zod issues → { field: message } */

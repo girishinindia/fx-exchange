@@ -10,6 +10,7 @@ import { getPermissions } from "@/lib/permissions";
 import { periodLabel, queryString, runReport } from "@/lib/report-access";
 import { REPORTS } from "@/lib/reports";
 import { requireSession, tenantOf } from "@/lib/session";
+import { T } from "@/lib/book";
 
 export async function generateMetadata({ params }: PageProps<"/reports/[report]">): Promise<Metadata> {
   const { report } = await params;
@@ -47,7 +48,7 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
       <PageHeader
         title={def.title}
         crumbs={["Reports"]}
-        subtitle={`${def.description} · ${periodLabel(def, p!)}`}
+        subtitle={`${T(def.description)} · ${periodLabel(def, p!)}`}
         actions={canExport && <ExportLinks report={report} qs={qs} />}
       />
       {(def.params.length > 0) && (

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Badge, Card, Icon, Note, PageHeader } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
 import { VOUCHER_TYPES } from "@/lib/ledger";
-import { formatINR } from "@/lib/money";
+import { fmB, T } from "@/lib/book";
 import { getPermissions } from "@/lib/permissions";
 import { checkRate } from "@/lib/ratelimit";
 import { requireSession } from "@/lib/session";
@@ -55,8 +55,8 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
                   <td className="px-4 py-2.5"><Link href={`/parties/${p.id}`} className="font-medium text-sky-700">{p.full_name}</Link></td>
                   <td className="px-4 py-2.5">{p.is_depositor && <Badge tone="violet">Depositor</Badge>} {p.is_client && <Badge tone="sky">Client</Badge>}</td>
                   <td className="px-4 py-2.5 text-slate-600">{p.phone ?? "—"}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{Number(p.receivable_inr) ? formatINR(p.receivable_inr, { decimals: 0 }) : "—"}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{Number(p.payable_inr) ? formatINR(p.payable_inr, { decimals: 0 }) : "—"}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{Number(p.receivable_inr) ? fmB(p.receivable_inr, { decimals: 0 }) : "—"}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{Number(p.payable_inr) ? fmB(p.payable_inr, { decimals: 0 }) : "—"}</td>
                 </tr>
               ))}
             </tbody>
@@ -67,7 +67,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
       {vouchers.length > 0 && (
         <Card title={`Vouchers (${vouchers.length > LIMIT ? `${LIMIT}+` : vouchers.length})`} icon="fa-file-lines" padded={false}>
           <table className="w-full text-sm whitespace-nowrap">
-            <thead className="bg-sky-50/70"><tr>{["Voucher", "Date", "Type", "Party", "Amount (₹)"].map((h, i) => <th key={h} className={`${th} ${i === 4 ? "text-right" : "text-left"}`}>{h}</th>)}</tr></thead>
+            <thead className="bg-sky-50/70"><tr>{["Voucher", "Date", "Type", "Party", T("Amount (₹)")].map((h, i) => <th key={h} className={`${th} ${i === 4 ? "text-right" : "text-left"}`}>{h}</th>)}</tr></thead>
             <tbody>
               {vouchers.slice(0, LIMIT).map((v) => (
                 <tr key={v.id} className="border-t border-sky-50 hover:bg-sky-50/50">
@@ -75,7 +75,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
                   <td className="px-4 py-2.5 text-slate-600">{fmtDate(v.voucher_date)}</td>
                   <td className="px-4 py-2.5">{VOUCHER_TYPES[v.voucher_type]}</td>
                   <td className="px-4 py-2.5">{v.party_name ?? <span className="text-slate-400">—</span>}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{formatINR(v.total_inr)}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{fmB(v.total_inr)}</td>
                 </tr>
               ))}
             </tbody>

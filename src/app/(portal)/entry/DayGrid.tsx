@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Icon, cn } from "@/components/ui";
-import { formatINR, formatQty } from "@/lib/money";
+import { fmB, T, bk } from "@/lib/book";
+import { formatQty } from "@/lib/money";
 import type { DayCell, DayColumn, DaySheet } from "@/server/services/day";
 import { CloseStrip } from "./CloseStrip";
 
@@ -14,10 +15,10 @@ const LINE_TONE: Record<string, string> = {
 const cellValue = (c: DayColumn, cell: DayCell | undefined) => (cell ? Number(c.isBase ? cell.inr : cell.fx) : 0);
 const show = (c: DayColumn, n: number, opts: { zero?: string; signed?: boolean } = {}) => {
   if (Math.abs(n) < 0.000001) return opts.zero ?? "·";
-  const s = c.isBase ? formatINR(Math.abs(n), { decimals: 0, symbol: false }) : formatQty(Math.abs(n));
+  const s = c.isBase ? fmB(Math.abs(n), { decimals: 0, symbol: false }) : formatQty(Math.abs(n));
   return opts.signed ? (n < 0 ? `−${s}` : `+${s}`) : n < 0 ? `−${s}` : s;
 };
-const head = (c: DayColumn) => (c.isBase ? `₹ ${c.name.replace(/ — .*$/, "")}` : c.currency);
+const head = (c: DayColumn) => (c.isBase ? `${bk().sign} ${c.name.replace(/ — .*$/, "")}` : c.currency);
 
 /**
  * The whiteboard. Time · party · line · one column per drawer · rate · remark; opening on top,
@@ -36,7 +37,7 @@ export function DayGrid({ d, canRevalue }: { d: DaySheet; canRevalue: boolean })
             <th className="px-2 py-2 text-left">Party</th>
             <th className="px-2 py-2 text-left">Line</th>
             {cols.map((c) => <th key={c.code} className="px-2 py-2 text-right whitespace-nowrap">{head(c)}</th>)}
-            <th className="px-2 py-2 text-right">Rate ₹</th>
+            <th className="px-2 py-2 text-right">{T("Rate ₹")}</th>
             <th className="px-2 py-2 text-left">Remark</th>
           </tr>
         </thead>
@@ -86,7 +87,7 @@ export function DayGrid({ d, canRevalue }: { d: DaySheet; canRevalue: boolean })
       <CloseStrip columns={cols} closing={d.closing} day={d.day} date={d.date} canRevalue={canRevalue} />
       <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 px-2 text-xs text-slate-500">
         <span><Icon name="fa-circle-info" className="mr-1 text-sky-500" />A wrong line is put right by opening its voucher number and pressing <b>Reverse</b>, with a reason — the reversal shows as its own row. Nothing is ever deleted.</span>
-        <span>Foreign-currency drawers show units; the rupee drawers show rupees.</span>
+        <span>{T("Foreign-currency drawers show units; the rupee drawers show rupees.")}</span>
       </p>
     </div>
   );

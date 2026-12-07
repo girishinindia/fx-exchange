@@ -1,5 +1,5 @@
 import { cn } from "@/components/ui";
-import { formatINR } from "@/lib/money";
+import { fmB } from "@/lib/book";
 
 /**
  * Small single-measure bar chart (plain HTML): one hue for positive, one for negative values,
@@ -12,7 +12,7 @@ export function BarChart({ data, title, format = "money", height = 180 }: { data
   const min = Math.min(0, ...data.map((d) => d.value));
   const span = max - min || 1;
   const zero = (max / span) * 100; // % from top where the baseline sits
-  const fmt = (v: number) => (format === "pct" ? `${v.toFixed(2)}%` : formatINR(v, { decimals: 0 }));
+  const fmt = (v: number) => (format === "pct" ? `${v.toFixed(2)}%` : fmB(v, { decimals: 0 }));
   const peak = data.reduce((a, d) => (Math.abs(d.value) > Math.abs(a.value) ? d : a), data[0]);
   return (
     <figure>

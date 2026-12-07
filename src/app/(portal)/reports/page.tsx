@@ -4,6 +4,7 @@ import { Icon, Note, PageHeader } from "@/components/ui";
 import { reportAccess } from "@/lib/report-access";
 import { REPORTS } from "@/lib/reports";
 import { requireSession } from "@/lib/session";
+import { T } from "@/lib/book";
 
 export const metadata: Metadata = { title: "Reports" };
 
@@ -46,7 +47,7 @@ export default async function ReportsPage() {
               <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-600 text-white"><Icon name="fa-moon" /></div>
               <div className="min-w-0">
                 <div className="font-semibold text-slate-900 group-hover:text-amber-700">Day close</div>
-                <p className="mt-0.5 text-sm text-slate-600">Type today&rsquo;s closing rates, see the stock valued, the rupee drawers and the day&rsquo;s result. Nothing is posted; no rate is kept.</p>
+                <p className="mt-0.5 text-sm text-slate-600">{T("Type today’s closing rates, see the stock valued, the rupee drawers and the day’s result. Nothing is posted; no rate is kept.")}</p>
               </div>
             </div>
           </Link>
@@ -74,7 +75,7 @@ export default async function ReportsPage() {
                     <div className="h-10 w-10 shrink-0 rounded-lg bg-sky-50 text-sky-600 grid place-items-center"><Icon name={d.icon} /></div>
                     <div className="min-w-0">
                       <div className="font-semibold text-slate-900 group-hover:text-sky-700">{d.title}</div>
-                      <p className="text-sm text-slate-500 mt-0.5">{d.description}</p>
+                      <p className="text-sm text-slate-500 mt-0.5">{T(d.description)}</p>
                     </div>
                   </div>
                 </Link>

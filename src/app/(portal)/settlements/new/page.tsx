@@ -7,6 +7,7 @@ import { requirePermission } from "@/lib/permissions";
 import { tenantOf } from "@/lib/session";
 import type { DepositorOpt } from "../../deposits/DepositForm";
 import { SettlementForm } from "../SettlementForm";
+import { T } from "@/lib/book";
 
 export const metadata: Metadata = { title: "Pay a depositor" };
 
@@ -59,8 +60,8 @@ export default async function NewSettlementPage({ searchParams }: PageProps<"/se
       )}
       <p className="text-xs text-slate-500">
         <Icon name="fa-circle-info" className="mr-1" />
-        The books refuse a settlement larger than the depositor is owed, and a payment larger than the rupees the company actually holds.
-        The rate is never carried over from the deposit — what the depositor is owed is {company.primaryCurrency}, and what that costs in rupees is
+        {T("The books refuse a settlement larger than the depositor is owed, and a payment larger than the rupees the company actually holds. ")}
+        The rate is never carried over from the deposit — what the depositor is owed is {company.primaryCurrency}{T(", and what that costs in rupees is ")}
         whatever you agree on the day you pay it.
       </p>
     </>

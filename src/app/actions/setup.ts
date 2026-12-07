@@ -9,8 +9,9 @@ import { patchSession, requireSession, tenantOf } from "@/lib/session";
  * The two things that have to happen before anybody reaches a desk screen: the person says who
  * they are, and the first Administrator says what the company is and what currency it deals in.
  *
- * Both are one-way. A profile can be corrected afterwards from the Profile page; the dealing
- * currency never can — every deposit the desk ever takes is in it.
+ * A profile can be corrected afterwards from the Profile page. The two currencies chosen here —
+ * the one the books are kept in and the dealing currency — can be changed from Company Settings
+ * until the first voucher is posted, and never after it (migration 0027).
  */
 
 export type SetupState = { error?: string; ok?: boolean; message?: string };
@@ -47,6 +48,8 @@ export async function completeCompanySetupAction(_prev: SetupState, form: FormDa
     legalName: z.string().trim().min(2, "Enter the company's registered name").max(200),
     displayName: z.string().trim().max(200).optional().transform((v) => v || null),
     primaryCurrency: z.string().trim().toUpperCase().length(3, "Choose the currency this desk deals in"),
+    // left out by an older form = the currency the company was created with (INR)
+    baseCurrency: z.string().trim().toUpperCase().length(3, "Choose the currency your books are kept in").optional(),
     phone: z.string().trim().max(20).optional().transform((v) => v || null),
     email: z.string().trim().max(200).optional().transform((v) => v || null),
     address: z.string().trim().max(300).optional().transform((v) => v || null),
@@ -58,7 +61,7 @@ export async function completeCompanySetupAction(_prev: SetupState, form: FormDa
     licenseNo: z.string().trim().max(60).optional().transform((v) => v || null),
   }).safeParse({
     legalName: form.get("legalName"), displayName: opt(form, "displayName"),
-    primaryCurrency: form.get("primaryCurrency"), phone: opt(form, "phone"), email: opt(form, "email"),
+    primaryCurrency: form.get("primaryCurrency"), baseCurrency: opt(form, "baseCurrency"), phone: opt(form, "phone"), email: opt(form, "email"),
     address: opt(form, "address"), city: opt(form, "city"), state: opt(form, "state"),
     pincode: opt(form, "pincode"), gstin: opt(form, "gstin"), pan: opt(form, "pan"),
     licenseNo: opt(form, "licenseNo"),
@@ -70,6 +73,7 @@ export async function completeCompanySetupAction(_prev: SetupState, form: FormDa
     const [r] = await withTenant(await tenantOf(s), (tx) =>
       tx<{ v: Record<string, string> }[]>`select ex.fn_complete_company_setup(${tx.json({
         legal_name: d.legalName, display_name: d.displayName, primary_currency: d.primaryCurrency,
+        base_currency: d.baseCurrency ?? null,
         phone: d.phone, email: d.email, address: d.address, city: d.city, state: d.state,
         pincode: d.pincode, gstin: d.gstin, pan: d.pan, license_no: d.licenseNo,
       } as never)}) as v`);

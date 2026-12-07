@@ -1,3 +1,4 @@
+import { BookProvider } from "@/components/book";
 import { ModeSwitch } from "@/components/layout/ModeSwitch";
 import { Shortcuts } from "@/components/layout/Shortcuts";
 import { getPermissions } from "@/lib/permissions";
@@ -22,8 +23,11 @@ export default async function PortalLayout({ children }: LayoutProps<"/">) {
   const perms = session.preview ? new Set<string>() : await getPermissions(session);
   const keys = allowedShortcuts(perms, { isAdmin: session.userType === "ADMIN", mode });
 
+  // the book currency reaches client components through this provider (components/book.tsx);
+  // server components get it from requireSession() (lib/book.ts)
   if (mode === "simple") {
     return (
+      <BookProvider code={company.baseCurrency}>
       <div className="min-h-dvh bg-slate-50">
         <SimpleHeader companyName={company.name} userName={session.userName} isAdmin={session.userType === "ADMIN"}>
           {FULL_PORTAL && <ModeSwitch current="simple" onDark />}
@@ -32,10 +36,12 @@ export default async function PortalLayout({ children }: LayoutProps<"/">) {
         <footer className="no-print px-6 py-4 text-xs text-slate-400 text-center">FX Desk · Simple portal · © Genius ITens</footer>
         <Shortcuts items={keys} />
       </div>
+      </BookProvider>
     );
   }
 
   return (
+    <BookProvider code={company.baseCurrency}>
     <div className="flex min-h-dvh">
       <Sidebar companyName={company.name} isAdmin={session.userType === "ADMIN"} />
       <div className="flex-1 min-w-0 flex flex-col">
@@ -45,5 +51,6 @@ export default async function PortalLayout({ children }: LayoutProps<"/">) {
       </div>
       <Shortcuts items={keys} />
     </div>
+    </BookProvider>
   );
 }

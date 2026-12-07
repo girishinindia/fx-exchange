@@ -4,7 +4,8 @@ import { notFound } from "next/navigation";
 import { Badge, Card, Icon, Kpi, LinkButton, Note, PageHeader } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
 import { balanceLabel, partyAccountLabel, partyBalanceWords } from "@/lib/ledger";
-import { formatINR, formatQty , formatRate } from "@/lib/money";
+import { fmB, T } from "@/lib/book";
+import { formatQty, formatRate } from "@/lib/money";
 import { getPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { DepositorCycle, type Cycle } from "@/components/DepositorCycle";
@@ -77,7 +78,7 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
     { rows: [], acc: {} },
   ).rows;
   const ACCOUNT_TONE: Record<string, "sky" | "amber" | "violet"> = { RECEIVABLE: "sky", CURRENCY_PAYABLE: "amber", PAYABLE: "violet" };
-  const inr = (n: number) => formatINR(n);
+  const inr = (n: number) => fmB(n);
   const currencyOwedInr = currencyDue.reduce((a, c) => a - Number(c.balance_inr), 0);
 
   return (
@@ -102,22 +103,22 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
         }
       />
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {party.is_client && <Kpi label="Owes us (rupees)" value={formatINR(receivable, { decimals: 0 })} sub={balanceLabel(receivable, "CLIENT")} icon="fa-file-invoice" tone="sky" />}
+        {party.is_client && <Kpi label={T("Owes us (rupees)")} value={fmB(receivable, { decimals: 0 })} sub={balanceLabel(receivable, "CLIENT")} icon="fa-file-invoice" tone="sky" />}
         {party.is_client && (
           <Kpi label="Currency still to deliver" icon="fa-coins" tone="amber"
             value={currencyDue.length ? currencyDue.map((c) => `${formatQty(-Number(c.balance_fx), 2)} ${c.currency_code.trim()}`).join(" · ") : "—"}
-            sub={currencyDue.length ? formatINR(currencyDue.reduce((a, c) => a - Number(c.balance_inr), 0), { decimals: 0 }) : "nothing pending"} />
+            sub={currencyDue.length ? fmB(currencyDue.reduce((a, c) => a - Number(c.balance_inr), 0), { decimals: 0 }) : "nothing pending"} />
         )}
         {party.is_depositor && (
           <Kpi label="We owe" icon="fa-hand-holding-dollar" tone="rose"
             value={weOweFx.length ? weOweFx.map((c) => `${formatQty(c.fx_due, 2)} ${c.currency_code.trim()}`).join(" · ") : "—"}
-            sub={weOweFx.length ? `carried at ${formatINR(weOweFx.reduce((a, c) => a + Number(c.inr_value), 0), { decimals: 0 })}` : balanceLabel(Math.min(-payable, 0), "DEPOSITOR")} />
+            sub={weOweFx.length ? `carried at ${fmB(weOweFx.reduce((a, c) => a + Number(c.inr_value), 0), { decimals: 0 })}` : balanceLabel(Math.min(-payable, 0), "DEPOSITOR")} />
         )}
         {party.is_depositor && theyOweFx.length > 0 && (
           // currency they owed us on the first day (an opening Dr) — their next deposit in it clears it
           <Kpi label="Owes us (currency)" icon="fa-coins" tone="sky"
             value={theyOweFx.map((c) => `${formatQty(-Number(c.fx_due), 2)} ${c.currency_code.trim()}`).join(" · ")}
-            sub={`carried at ${formatINR(-theyOweFx.reduce((a, c) => a + Number(c.inr_value), 0), { decimals: 0 })} · cleared by their next deposit`} />
+            sub={`carried at ${fmB(-theyOweFx.reduce((a, c) => a + Number(c.inr_value), 0), { decimals: 0 })} · cleared by their next deposit`} />
         )}
       </div>
 
@@ -130,7 +131,7 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
               {op.opening.lines.map((l, i) => (
                 <span key={i} className="inline-flex items-baseline gap-1.5">
                   <SideChip side={l.side} />
-                  {l.kind === "rupees" ? <b>{formatINR(l.inr)}</b> : <><b>{formatQty(l.units)} {l.currency}</b> @ {formatRate(Number(l.rate))}</>}
+                  {l.kind === "rupees" ? <b>{fmB(l.inr)}</b> : <><b>{formatQty(l.units)} {l.currency}</b> @ {formatRate(Number(l.rate))}</>}
                   {l.kind === "handover" && <span className="text-[11px] text-slate-400">to hand over</span>}
                 </span>
               ))}
@@ -166,13 +167,13 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
                 <Kpi label="Deals their money funded" value={String(earned.funded_deals)}
                   sub={Number(earned.currency_dealt) ? `${formatQty(earned.currency_dealt, 2)} dealt out` : "nothing dealt yet"}
                   icon="fa-right-left" tone="sky" />
-                <Kpi label="Margin on those deals" value={formatINR(earned.dealing_margin, { decimals: 0 })}
+                <Kpi label="Margin on those deals" value={fmB(earned.dealing_margin, { decimals: 0 })}
                   sub="their share of what each deal made" icon="fa-percent" tone="emerald" />
-                <Kpi label="On the rate" value={formatINR(earned.rate_gain, { decimals: 0 })}
+                <Kpi label="On the rate" value={fmB(earned.rate_gain, { decimals: 0 })}
                   sub={Number(earned.rate_gain) === 0 ? "nothing settled yet" : Number(earned.rate_gain) > 0 ? "the rate moved our way" : "the rate moved against us"}
                   icon="fa-arrow-trend-up" tone={Number(earned.rate_gain) < 0 ? "rose" : "violet"} />
-                <Kpi label="Earned altogether" value={formatINR(earned.total_earned, { decimals: 0 })}
-                  sub={`against ${formatINR(earned.cost_of_that, { decimals: 0 })} of their money spent`} icon="fa-sack-dollar" tone="amber" />
+                <Kpi label="Earned altogether" value={fmB(earned.total_earned, { decimals: 0 })}
+                  sub={`against ${fmB(earned.cost_of_that, { decimals: 0 })} of their money spent`} icon="fa-sack-dollar" tone="amber" />
               </div>
               <p className="mt-3 text-xs text-slate-500">
                 <Icon name="fa-circle-info" className="mr-1" />
@@ -188,7 +189,7 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
         <div className="overflow-x-auto">
           <table className="w-full text-sm whitespace-nowrap">
             <thead className="bg-sky-50/70">
-              <tr>{["Date", "Voucher", "Account", "Particulars", "Currency", "Amount", "Rate", "Debit (₹)", "Credit (₹)", "Account balance"].map((h, i) => (
+              <tr>{["Date", "Voucher", "Account", "Particulars", "Currency", "Amount", "Rate", T("Debit (₹)"), T("Credit (₹)"), "Account balance"].map((h, i) => (
                 <th key={h} className={`px-3 py-2.5 text-xs font-semibold uppercase text-slate-500 ${i >= 5 ? "text-right" : "text-left"}`}>{h}</th>
               ))}</tr>
             </thead>
@@ -199,13 +200,13 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
                   <tr key={`${e.voucher_id}-${i}`} className="border-t border-sky-50 hover:bg-sky-50/50">
                     <td className="px-3 py-2.5 text-slate-600">{fmtDate(e.voucher_date)}</td>
                     <td className="px-3 py-2.5"><Link href={`/vouchers/${e.voucher_id}`} className="text-sky-700 font-medium">{e.voucher_no.split("/").slice(-2).join("/")}</Link></td>
-                    <td className="px-3 py-2.5"><Badge tone={ACCOUNT_TONE[e.account_group] ?? "slate"}>{partyAccountLabel(e.account_group)}</Badge></td>
+                    <td className="px-3 py-2.5"><Badge tone={ACCOUNT_TONE[e.account_group] ?? "slate"}>{T(partyAccountLabel(e.account_group))}</Badge></td>
                     <td className="px-3 py-2.5 whitespace-normal min-w-[12rem]">{e.is_opening && <span className="mr-1.5"><Badge tone="amber">Opening</Badge></span>}{e.narration ?? e.voucher_type}</td>
                     <td className="px-3 py-2.5">{e.currency_code.trim()}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{formatQty(e.fx_amount, 2)}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums text-slate-500">{Number(e.manual_rate) === 1 ? "—" : formatRate(e.manual_rate)}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">{Number(e.debit_inr) ? formatINR(e.debit_inr) : ""}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">{Number(e.credit_inr) ? formatINR(e.credit_inr) : ""}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{Number(e.debit_inr) ? fmB(e.debit_inr) : ""}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{Number(e.credit_inr) ? fmB(e.credit_inr) : ""}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums font-medium">{partyBalanceWords(e.account_group, e.running, inr)}</td>
                   </tr>
                 );
@@ -216,22 +217,22 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
         {ledger.entries.length > 0 && (
           <div className="grid gap-3 border-t border-sky-50 p-4 sm:grid-cols-3">
             {party.is_client && (
-              <div className="rounded-lg bg-sky-50 px-3 py-2 text-sm"><div className="font-semibold text-sky-900">Owes us (rupees)</div>
-                <div className="tabular-nums">{receivable > 0 ? formatINR(receivable) : receivable < 0 ? `paid ahead ${formatINR(-receivable)}` : "—"}</div></div>
+              <div className="rounded-lg bg-sky-50 px-3 py-2 text-sm"><div className="font-semibold text-sky-900">{T("Owes us (rupees)")}</div>
+                <div className="tabular-nums">{receivable > 0 ? fmB(receivable) : receivable < 0 ? `paid ahead ${fmB(-receivable)}` : "—"}</div></div>
             )}
             {party.is_client && (
               <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm"><div className="font-semibold text-amber-900">Currency we owe them</div>
-                <div className="tabular-nums">{currencyDue.length ? `${currencyDue.map((c) => `${c.currency_code.trim()} ${formatQty(-Number(c.balance_fx), 2)}`).join(" · ")} · ${formatINR(currencyOwedInr)}` : "—"}</div></div>
+                <div className="tabular-nums">{currencyDue.length ? `${currencyDue.map((c) => `${c.currency_code.trim()} ${formatQty(-Number(c.balance_fx), 2)}`).join(" · ")} · ${fmB(currencyOwedInr)}` : "—"}</div></div>
             )}
             {party.is_depositor && (
               <div className="rounded-lg bg-violet-50 px-3 py-2 text-sm"><div className="font-semibold text-violet-900">We owe them as a depositor</div>
-                <div className="tabular-nums">{owedFx.length ? `${owedFx.map((c) => `${c.currency_code.trim()} ${formatQty(Math.abs(Number(c.fx_due)), 2)}${Number(c.fx_due) < 0 ? " owed to us" : ""}`).join(" · ")} · ${formatINR(payable)}` : "—"}</div></div>
+                <div className="tabular-nums">{owedFx.length ? `${owedFx.map((c) => `${c.currency_code.trim()} ${formatQty(Math.abs(Number(c.fx_due)), 2)}${Number(c.fx_due) < 0 ? " owed to us" : ""}`).join(" · ")} · ${fmB(payable)}` : "—"}</div></div>
             )}
           </div>
         )}
       </Card>
       {party.notes && <Note icon="fa-note-sticky">{party.notes}</Note>}
-      <p className="text-xs text-slate-500"><Icon name="fa-circle-info" className="mr-1" />Each line shows the balance of its own account. Rupees they owe us and currency we owe them are separate balances — neither cancels the other.</p>
+      <p className="text-xs text-slate-500"><Icon name="fa-circle-info" className="mr-1" />{T("Each line shows the balance of its own account. Rupees they owe us and currency we owe them are separate balances — neither cancels the other.")}</p>
     </>
   );
 }

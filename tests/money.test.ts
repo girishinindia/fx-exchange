@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amount, amountInWords, formatINR, formatQty, saleProfit, weightedAverage, withinTolerance } from "@/lib/money";
+import { amount, amountInWords, bookMoney, formatINR, formatQty, saleProfit, weightedAverage, withinTolerance } from "@/lib/money";
 
 describe("formatINR", () => {
   it("uses Indian grouping", () => {
@@ -51,5 +51,52 @@ describe("amount in words (receipts)", () => {
     expect(amountInWords("100")).toBe("Rupees One Hundred only");
     expect(amountInWords("0.05")).toBe("Rupees Zero and Five Paise only");
     expect(amountInWords("1000000")).toBe("Rupees Ten Lakh only");
+  });
+});
+
+describe("bookMoney — money in the currency the books are kept in", () => {
+  it("writes an INR book exactly as before", () => {
+    const b = bookMoney("INR");
+    expect(b.isINR).toBe(true);
+    expect(b.fm("1244437.75")).toBe(formatINR("1244437.75"));
+    expect(b.fm("-41250")).toBe("-₹41,250.00");
+    expect(b.fm("150000", { symbol: false })).toBe("1,50,000.00");
+    expect(b.fm("186400", { decimals: 0 })).toBe("₹1,86,400");
+    expect(b.txt("₹ in the drawer — rupees received, ₹500")).toBe("₹ in the drawer — rupees received, ₹500");
+    expect(b.sign).toBe("₹");
+    expect(b.pre).toBe("₹");
+  });
+  it("writes any other book with its three-letter code and western grouping", () => {
+    const b = bookMoney("AED");
+    expect(b.isINR).toBe(false);
+    expect(b.fm("1187500")).toBe("AED\u00a01,187,500.00");
+    expect(b.fm("-41250")).toBe("-AED\u00a041,250.00");
+    expect(b.fm(0)).toBe("AED\u00a00.00");
+    expect(b.fm("150000", { symbol: false })).toBe("150,000.00");
+    expect(b.fm("186400", { decimals: 0 })).toBe("AED\u00a0186,400");
+    expect(b.sign).toBe("AED");
+    expect(b.pre).toBe("AED\u00a0");
+  });
+  it("rewrites the rupee wording of a label, and nothing else", () => {
+    const b = bookMoney("usd ");
+    expect(b.code).toBe("USD");
+    expect(b.txt("₹ in the drawer")).toBe("USD in the drawer");
+    expect(b.txt("Rate ₹83.50")).toBe("Rate USD\u00a083.50");
+    expect(b.txt("Rupees received")).toBe("USD received");
+    expect(b.txt("a rupee account, in rupees")).toBe("a USD account, in USD");
+    expect(b.txt("Currency in, currency out")).toBe("Currency in, currency out");
+  });
+  it("keeps the sentence grammatical when a code stands where 'rupees' stood", () => {
+    const b = bookMoney("AED");
+    expect(b.txt("No rupees are paid now — it waits on Home under Pay.")).toBe("No AED is paid now — it waits on Home under Pay.");
+    expect(b.txt("The rupees go out now")).toBe("The AED goes out now");
+    expect(b.txt("These rupees are what settles the deposit")).toBe("This AED is what settles the deposit");
+    expect(b.txt("a rupee balance")).toBe("an AED balance");
+    expect(bookMoney("USD").txt("a rupee balance")).toBe("a USD balance");
+    expect(b.txt("Rupees moved between two rupee accounts")).toBe("AED moved between two AED accounts");
+  });
+  it("falls back to INR when no code is given", () => {
+    expect(bookMoney("").code).toBe("INR");
+    expect(bookMoney(null as unknown as string).fm("999")).toBe("₹999.00");
   });
 });

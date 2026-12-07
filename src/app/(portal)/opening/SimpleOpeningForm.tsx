@@ -5,7 +5,7 @@ import { postSimpleOpeningAction } from "@/app/actions/opening";
 import { useFormAction } from "@/components/useFormAction";
 import { Field, Icon, Note } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
-import { formatINR } from "@/lib/money";
+import { useBook } from "@/components/book";
 
 const n = (v: string) => (v && !Number.isNaN(Number(v)) ? Number(v) : 0);
 
@@ -25,6 +25,7 @@ export function SimpleOpeningForm({
   /** party openings already posted (before the company's own), so the difference is the whole picture */
   parties?: { dr: string; cr: string } | null;
 }) {
+  const B = useBook();
   const [state, onSubmit, pending] = useFormAction<ActionState>(postSimpleOpeningAction, {});
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [rates, setRates] = useState<Record<string, string>>({});
@@ -90,28 +91,28 @@ export function SimpleOpeningForm({
                       className={`w-32 rounded-lg border px-2.5 py-1.5 text-right text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-200 ${r.missingRate ? "border-amber-400 bg-amber-50" : "border-slate-200"}`} />
                   )}
                 </td>
-                <td className="px-4 py-2.5 text-right tabular-nums text-slate-700">{r.amount > 0 ? formatINR(r.inr) : <span className="text-slate-300">—</span>}</td>
+                <td className="px-4 py-2.5 text-right tabular-nums text-slate-700">{r.amount > 0 ? B.fm(r.inr) : <span className="text-slate-300">—</span>}</td>
               </tr>
             ))}
           </tbody>
           <tfoot>
             <tr className="border-t border-sky-100 bg-sky-50/40">
               <td className="px-4 py-2.5 font-semibold" colSpan={3}>Cash and currency in hand <span className="text-xs font-normal text-slate-500">— Dr</span></td>
-              <td className="px-4 py-2.5 text-right text-lg font-semibold tabular-nums text-sky-800">{formatINR(total)}</td>
+              <td className="px-4 py-2.5 text-right text-lg font-semibold tabular-nums text-sky-800">{B.fm(total)}</td>
             </tr>
             {parties && (
               <tr className="border-t border-sky-50">
                 <td className="px-4 py-2 text-slate-600" colSpan={3}>
-                  Party openings already posted <span className="text-xs text-slate-500">— Dr {formatINR(pDr)} · Cr {formatINR(pCr)}</span>
+                  Party openings already posted <span className="text-xs text-slate-500">— Dr {B.fm(pDr)} · Cr {B.fm(pCr)}</span>
                 </td>
-                <td className="px-4 py-2 text-right tabular-nums text-slate-700">{formatINR(Math.abs(pDr - pCr))} {pDr - pCr >= 0 ? "Dr" : "Cr"}</td>
+                <td className="px-4 py-2 text-right tabular-nums text-slate-700">{B.fm(Math.abs(pDr - pCr))} {pDr - pCr >= 0 ? "Dr" : "Cr"}</td>
               </tr>
             )}
             <tr className="border-t border-emerald-100 bg-emerald-50/60">
               <td className="px-4 py-2.5 font-semibold text-emerald-900" colSpan={3}>
                 Difference in opening balance <span className="text-xs font-normal">(Dr − Cr) → the company&apos;s own capital, in Opening Balance Equity</span>
               </td>
-              <td className="px-4 py-2.5 text-right text-lg font-bold tabular-nums text-emerald-800">{formatINR(Math.abs(difference))} {difference >= 0 ? "Dr" : "Cr"}</td>
+              <td className="px-4 py-2.5 text-right text-lg font-bold tabular-nums text-emerald-800">{B.fm(Math.abs(difference))} {difference >= 0 ? "Dr" : "Cr"}</td>
             </tr>
           </tfoot>
         </table>

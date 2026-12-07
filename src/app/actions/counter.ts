@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { decimalStr, fieldErrors, optText, runAction, type ActionState } from "@/lib/action";
-import { formatINR, formatQty } from "@/lib/money";
+import { fmB } from "@/lib/book";
+import { formatQty } from "@/lib/money";
 import { requireSession } from "@/lib/session";
 import { postPurchase, postSale } from "@/server/services/counter";
 import { postExpense, postTransfer } from "@/server/services/day";
@@ -50,8 +51,8 @@ const Expense = z.object({
 });
 
 const Transfer = z.object({
-  from: z.string().trim().min(1, "Choose where the rupees come from"),
-  to: z.string().trim().min(1, "Choose where the rupees go"),
+  from: z.string().trim().min(1, "Choose where the money comes from"),
+  to: z.string().trim().min(1, "Choose where the money goes"),
   inrAmount: decimalStr("Amount", 2),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date"),
   narration: optText(300),
@@ -82,10 +83,10 @@ export async function postSaleAction(_p: ActionState, fd: FormData): Promise<Act
       collect: on(fd, "collect") ? { accountCode: str(fd, "paidBy") ?? str(fd, "collectAccount"), referenceNo: str(fd, "payReferenceNo") } : null,
     });
     refresh();
-    const bits = [`Sold ${formatQty(posted.deal.fxAmount)} ${d.fxCurrency} — ${posted.deal.voucherNo}, ${Number(posted.deal.marginInr) < 0 ? "loss" : "margin"} ${formatINR(Math.abs(Number(posted.deal.marginInr)))}`];
+    const bits = [`Sold ${formatQty(posted.deal.fxAmount)} ${d.fxCurrency} — ${posted.deal.voucherNo}, ${Number(posted.deal.marginInr) < 0 ? "loss" : "margin"} ${fmB(Math.abs(Number(posted.deal.marginInr)))}`];
     if (posted.deal.srcCurrency && posted.deal.srcCurrency !== d.fxCurrency) bits.push(`used ${formatQty(posted.deal.srcAmount)} ${posted.deal.srcCurrency}`);
     if (posted.payout) bits.push(`handed over (${posted.payout.voucherNo})`);
-    if (posted.receipt) bits.push(`${formatINR(posted.receipt.inrAmount)} received (${posted.receipt.voucherNo})`);
+    if (posted.receipt) bits.push(`${fmB(posted.receipt.inrAmount)} received (${posted.receipt.voucherNo})`);
     return { ok: true, message: bits.join(" · "), data: { dealId: posted.deal.id, voucherNo: posted.deal.voucherNo } };
   });
 }
@@ -107,8 +108,8 @@ export async function postPurchaseAction(_p: ActionState, fd: FormData): Promise
       payNow: payNow ? { rate: d.payRate!, accountCode: str(fd, "paidBy") ?? str(fd, "payAccount"), referenceNo: str(fd, "payReferenceNo") } : null,
     });
     refresh();
-    const bits = [`Bought ${formatQty(posted.deposit.fxAmount)} ${posted.deposit.currency || d.currency} — ${posted.deposit.voucherNo}, worth ${formatINR(posted.deposit.inrAmount)}`];
-    if (posted.settlement) bits.push(`paid ${formatINR(posted.settlement.inrAmount)} (${posted.settlement.voucherNo})`);
+    const bits = [`Bought ${formatQty(posted.deposit.fxAmount)} ${posted.deposit.currency || d.currency} — ${posted.deposit.voucherNo}, worth ${fmB(posted.deposit.inrAmount)}`];
+    if (posted.settlement) bits.push(`paid ${fmB(posted.settlement.inrAmount)} (${posted.settlement.voucherNo})`);
     else bits.push("waits on Home under Pay");
     return { ok: true, message: bits.join(" · "), data: { depositId: posted.deposit.id, voucherNo: posted.deposit.voucherNo } };
   });
@@ -123,7 +124,7 @@ export async function postExpenseAction(_p: ActionState, fd: FormData): Promise<
     const d = v.data;
     const posted = await postExpense(s, { accountCode: d.accountCode, inrAmount: d.inrAmount, paidFrom: d.paidFrom, date: d.date, narration: d.narration, referenceNo: d.referenceNo, clientRef: d.clientRef });
     refresh();
-    return { ok: true, message: `Expense ${formatINR(d.inrAmount)} — ${posted.voucherNo}`, data: { voucherNo: posted.voucherNo } };
+    return { ok: true, message: `Expense ${fmB(d.inrAmount)} — ${posted.voucherNo}`, data: { voucherNo: posted.voucherNo } };
   });
 }
 
@@ -137,7 +138,7 @@ export async function postTransferAction(_p: ActionState, fd: FormData): Promise
     if (d.from.toUpperCase() === d.to.toUpperCase()) return { error: "From and to are the same account." };
     const posted = await postTransfer(s, { from: d.from, to: d.to, inrAmount: d.inrAmount, date: d.date, narration: d.narration, referenceNo: d.referenceNo, clientRef: d.clientRef });
     refresh();
-    return { ok: true, message: `Moved ${formatINR(d.inrAmount)} — ${posted.voucherNo}`, data: { voucherNo: posted.voucherNo } };
+    return { ok: true, message: `Moved ${fmB(d.inrAmount)} — ${posted.voucherNo}`, data: { voucherNo: posted.voucherNo } };
   });
 }
 
@@ -164,8 +165,8 @@ export async function postReceiveAction(_p: ActionState, fd: FormData): Promise<
     const d = v.data;
     const posted = await postReceipt(s, { ...d, allowAdvance: on(fd, "allowAdvance") });
     refresh();
-    const advance = Number(posted.advanceInr) > 0 ? ` · ${formatINR(posted.advanceInr)} of it kept as an advance` : "";
-    return { ok: true, message: `Received ${formatINR(posted.inrAmount)} — ${posted.voucherNo} · still owed ${formatINR(Math.max(Number(posted.nowOwed), 0))}${advance}` };
+    const advance = Number(posted.advanceInr) > 0 ? ` · ${fmB(posted.advanceInr)} of it kept as an advance` : "";
+    return { ok: true, message: `Received ${fmB(posted.inrAmount)} — ${posted.voucherNo} · still owed ${fmB(Math.max(Number(posted.nowOwed), 0))}${advance}` };
   });
 }
 
@@ -215,7 +216,7 @@ export async function postPayDepositorAction(_p: ActionState, fd: FormData): Pro
     const posted = await postSettlement(s, { ...d, rate: d.rate || null });
     refresh();
     const g = Number(posted.gainInr);
-    const diff = g > 1 ? ` · gain ${formatINR(g)}` : g < -1 ? ` · loss ${formatINR(-g)}` : "";
-    return { ok: true, message: `Paid ${formatINR(posted.inrAmount)} for ${formatQty(posted.fxAmount)} ${posted.currency} — ${posted.voucherNo}${diff} · still owed ${formatQty(posted.nowOwedFx)} ${posted.currency}` };
+    const diff = g > 1 ? ` · gain ${fmB(g)}` : g < -1 ? ` · loss ${fmB(-g)}` : "";
+    return { ok: true, message: `Paid ${fmB(posted.inrAmount)} for ${formatQty(posted.fxAmount)} ${posted.currency} — ${posted.voucherNo}${diff} · still owed ${formatQty(posted.nowOwedFx)} ${posted.currency}` };
   });
 }

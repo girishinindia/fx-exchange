@@ -42,10 +42,12 @@ export default async function CompanySetupPage() {
     );
   }
 
+  // every currency the software knows. The books can be kept in any that has two decimal
+  // places (the ledger has two); any of them can be the dealing currency.
   const currencies = await withTenant(ctx, (tx) =>
-    tx<{ code: string; name: string }[]>`
-      select code, name from ex.currency_master
-       where is_active and code <> ${co?.base_currency_code ?? "INR"} order by (code <> 'USD'), code`);
+    tx<{ code: string; name: string; places: number }[]>`
+      select trim(code) as code, name, decimal_places as places from ex.currency_master
+       where is_active order by (code not in ('INR', 'USD')), code`);
 
   return (
     <div className="min-h-dvh bg-gradient-to-br from-sky-50 via-white to-sky-100 py-10 px-6">
@@ -63,13 +65,13 @@ export default async function CompanySetupPage() {
         </div>
         <Note tone="sky" icon="fa-circle-info">
           Nothing else opens until this is done, because almost every screen depends on knowing
-          what currency you deal in.
+          what currency your books are kept in and what currency you deal in.
         </Note>
         <Card>
           <CompanySetupForm
             code={co?.code ?? ""} legalName={co?.legal_name ?? ""}
             baseCurrency={co?.base_currency_code ?? "INR"}
-            currencies={currencies.map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` }))}
+            currencies={currencies.map((c) => ({ value: c.code, label: `${c.code} — ${c.name}`, forBooks: c.places === 2 }))}
           />
         </Card>
       </div>

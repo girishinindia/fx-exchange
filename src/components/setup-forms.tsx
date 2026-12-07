@@ -31,10 +31,14 @@ export function CompanySetupForm({
   code, legalName, baseCurrency, currencies,
 }: {
   code: string; legalName: string; baseCurrency: string;
-  currencies: Array<{ value: string; label: string }>;
+  /** every currency; forBooks = it has two decimal places, so the books can be kept in it */
+  currencies: Array<{ value: string; label: string; forBooks: boolean }>;
 }) {
   const [state, onSubmit, pending] = useFormAction<SetupState>(completeCompanySetupAction, {});
-  const [currency, setCurrency] = useState("USD");
+  const [book, setBook] = useState(baseCurrency);
+  const [currency, setCurrency] = useState(baseCurrency === "USD" ? "EUR" : "USD");
+  // the two are never the same: choosing one for the books moves the other off it
+  const chooseBook = (v: string) => { setBook(v); if (v === currency) setCurrency(v === "USD" ? "EUR" : "USD"); };
 
   return (
     <form onSubmit={onSubmit} className="space-y-6">
@@ -66,26 +70,27 @@ export function CompanySetupForm({
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">What you deal in</h2>
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Your two currencies</h2>
         <div className="grid md:grid-cols-2 gap-3">
+          <SelectField label="Your books are kept in" name="baseCurrency" required
+                       value={book} onChange={(e) => chooseBook(e.target.value)}
+                       options={currencies.filter((c) => c.forBooks)}
+                       hint={`Every ledger, trial balance and report totals in ${book}. A desk in India keeps its books in INR.`} />
           <SelectField label="The currency depositors bring you" name="primaryCurrency" required
-                       value={currency} onChange={(e) => setCurrency(e.target.value)} options={currencies}
-                       hint="Nearly every desk deals in dollars." />
-          <div className="rounded-xl border border-sky-100 bg-sky-50/60 px-4 py-3">
-            <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Your books are kept in</div>
-            <div className="mt-1 text-2xl font-semibold text-sky-800">{baseCurrency}</div>
-            <div className="text-xs text-slate-500">Every report totals in {baseCurrency}.</div>
-          </div>
+                       value={currency} onChange={(e) => setCurrency(e.target.value)}
+                       options={currencies.filter((c) => c.value !== book)}
+                       hint="The dealing currency. Nearly every desk deals in dollars." />
         </div>
         <Note tone="amber" icon="fa-lock">
-          <b>{currency} cannot be changed afterwards.</b> Every deposit this desk ever takes will be
-          in it, and every deal will be priced from it. If {currency} is not what your depositors
-          hand you, stop and telephone Genius ITens before going on.
+          <b>Both lock with your first entry.</b> Until then an Administrator can change either one under
+          More → Company Settings → Books &amp; currency. After the first entry — an opening balance
+          counts — neither can be changed: every ledger is totalled in {book}, every deposit this desk
+          takes is in {currency}, and every deal is priced from it.
         </Note>
       </section>
 
       <SubmitButton pending={pending} icon="fa-flag-checkered">
-        {pending ? "Setting up…" : `Set ${code} up, dealing in ${currency}`}
+        {pending ? "Setting up…" : `Set ${code} up — books in ${book}, dealing in ${currency}`}
       </SubmitButton>
     </form>
   );

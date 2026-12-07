@@ -8,7 +8,8 @@ import { reverseVoucherAction } from "@/app/actions/yearend";
 import { getPermissions } from "@/lib/permissions";
 import { fmtDate, fmtTime } from "@/lib/format";
 import { VOUCHER_TYPES } from "@/lib/ledger";
-import { formatINR, formatQty } from "@/lib/money";
+import { fmB, T } from "@/lib/book";
+import { formatQty } from "@/lib/money";
 import { requireSession } from "@/lib/session";
 import { getVoucher } from "@/server/services/ledger";
 
@@ -63,7 +64,7 @@ export default async function VoucherPage({ params }: PageProps<"/vouchers/[id]"
         <div className="overflow-x-auto">
           <table className="w-full text-sm whitespace-nowrap">
             <thead className="bg-sky-50/70">
-              <tr>{["#", "Account", "Party", "Currency", "Amount", "Rate", "Debit (₹)", "Credit (₹)"].map((h, i) => (
+              <tr>{["#", "Account", "Party", "Currency", "Amount", "Rate", T("Debit (₹)"), T("Credit (₹)")].map((h, i) => (
                 <th key={h} className={`px-4 py-2.5 text-xs font-semibold uppercase text-slate-500 ${i >= 4 ? "text-right" : "text-left"}`}>{h}</th>
               ))}</tr>
             </thead>
@@ -76,16 +77,16 @@ export default async function VoucherPage({ params }: PageProps<"/vouchers/[id]"
                   <td className="px-4 py-2.5 text-right">{l.currency_code.trim()}</td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{formatQty(l.fx_amount, 2)}</td>
                   <td className="px-4 py-2.5 text-right tabular-nums text-slate-600">{Number(l.manual_rate) === 1 ? "—" : Number(l.manual_rate).toFixed(6)}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{l.dc === "D" ? formatINR(l.inr_amount) : ""}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{l.dc === "C" ? formatINR(l.inr_amount) : ""}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{l.dc === "D" ? fmB(l.inr_amount) : ""}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{l.dc === "C" ? fmB(l.inr_amount) : ""}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot className="bg-sky-50/70 border-t border-sky-100 font-semibold">
               <tr>
                 <td colSpan={6} className="px-4 py-2.5 text-right">Total</td>
-                <td className="px-4 py-2.5 text-right tabular-nums">{formatINR(debit)}</td>
-                <td className="px-4 py-2.5 text-right tabular-nums">{formatINR(credit)}</td>
+                <td className="px-4 py-2.5 text-right tabular-nums">{fmB(debit)}</td>
+                <td className="px-4 py-2.5 text-right tabular-nums">{fmB(credit)}</td>
               </tr>
             </tfoot>
           </table>

@@ -36,6 +36,7 @@
  */
 // type-only: erased at runtime, so the tests and the scenario can load this file on its own
 import type { Tx } from "@/lib/db";
+import { T } from "@/lib/book";
 
 /** Marks a party opening. Never typed by a person, so it cannot be faked from a form. */
 export const OPENING_REF_PREFIX = "party-opening:";
@@ -316,7 +317,7 @@ export async function postPartyOpening(tx: Tx, input: PartyOpeningInput): Promis
     if (l.side === "DR" && lines0.some((o) => o.currency === l.currency && o.side === "CR" && o.kind === l.kind)) {
       throw new OpeningRefused(
         l.kind === "rupees"
-          ? "A client either owed us rupees or had paid ahead on the first day — not both. Enter only the difference."
+          ? T("A client either owed us rupees or had paid ahead on the first day — not both. Enter only the difference.")
           : `${l.currency}: they cannot owe us and be owed by us at once — enter only the difference, Dr or Cr.`);
     }
   }
@@ -382,7 +383,7 @@ function linesFromNamed(input: PartyOpeningInput, base: string): OpeningLineInpu
   const named = (c: CurrencyLine | null | undefined, handOver: boolean, label: string) => {
     if (blankLine(c)) return;
     if (blank(c!.units)) throw new OpeningRefused(`${label}: enter how many units`);
-    if ((c!.currency ?? "").toString().trim().toUpperCase() === base) throw new OpeningRefused(`${label}: rupees go in the rupee boxes, not here`);
+    if ((c!.currency ?? "").toString().trim().toUpperCase() === base) throw new OpeningRefused(T(`${label}: rupees go in the rupee boxes, not here`));
     out.push({ currency: c!.currency, side: "CR", amount: String(c!.units), rate: c!.rate, handOver });
   };
   named(input.handOver, true, "Currency to hand over");

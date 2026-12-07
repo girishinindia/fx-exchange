@@ -200,7 +200,7 @@ describe.skipIf(!ADMIN)("double-entry ledger", () => {
     expect(r.oneSidedVoucher).toMatch(/at least two lines/);
     expect(r.editPostedVoucher).toMatch(/permission denied|never be edited/);
     expect(r.deletePostedLine).toMatch(/permission denied|never be deleted/);
-    expect(r.changePrimaryCurrency).toMatch(/cannot be changed once vouchers exist|permission denied/);
+    expect(r.changePrimaryCurrency).toMatch(/cannot be changed once an entry has been posted|permission denied/);
     expect(r.goodVoucher).toBe("ACCEPTED");
   });
 

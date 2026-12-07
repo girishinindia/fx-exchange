@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Card, Icon, Note, PageHeader } from "@/components/ui";
+import { getCompanyInfo } from "@/lib/company";
 import { requireAdmin } from "@/lib/session";
 
 export const metadata: Metadata = { title: "API & mobile app" };
 
-const curl = (base: string) => `# 1. sign in — an email address or a mobile number, no company code
+const curl = (base: string, book: string, deal: string) => `# 1. sign in — an email address or a mobile number, no company code
 curl -X POST ${base}/api/v1/auth/login \\
   -H 'content-type: application/json' \\
   -d '{"login":"you@example.com","password":"••••••••"}'
@@ -18,15 +19,16 @@ curl -X POST ${base}/api/v1/vouchers \\
   -H 'authorization: Bearer <accessToken>' -H 'content-type: application/json' \\
   -d '{
     "type": "DEPOSIT", "date": "2026-04-01", "partyId": 12, "clientRef": "mobile-9f31",
-    "narration": "USD 10,000 @ 86.00 from Rajesh Traders",
+    "narration": "${deal} 10,000 @ 86.00 from Rajesh Traders",
     "lines": [
-      {"accountCode":"CASH-USD","currency":"USD","fxAmount":"10000","rate":"86","dc":"D"},
-      {"accountCode":"DEP-PAY","partyId":12,"currency":"INR","fxAmount":"860000","rate":"1","dc":"C"}
+      {"accountCode":"CASH-${deal}","currency":"${deal}","fxAmount":"10000","rate":"86","dc":"D"},
+      {"accountCode":"DEP-PAY","partyId":12,"currency":"${book}","fxAmount":"860000","rate":"1","dc":"C"}
     ]
   }'`;
 
 export default async function ApiPage() {
-  await requireAdmin();
+  const s = await requireAdmin();
+  const company = await getCompanyInfo(s);
   const base = process.env.APP_URL ?? "https://your-domain";
 
   return (
@@ -64,7 +66,7 @@ export default async function ApiPage() {
         </Card>
       </div>
       <Card title="Try it" icon="fa-terminal">
-        <pre className="overflow-x-auto rounded-xl bg-slate-900 p-4 text-xs leading-relaxed text-slate-100"><code>{curl(base)}</code></pre>
+        <pre className="overflow-x-auto rounded-xl bg-slate-900 p-4 text-xs leading-relaxed text-slate-100"><code>{curl(base, company.baseCurrency, company.primaryCurrency)}</code></pre>
         <p className="mt-3 text-xs text-slate-500"><Icon name="fa-circle-info" className="mr-1" />Every write is a voucher, so the mobile app can never put the books out of balance — the database refuses anything that does not balance.</p>
       </Card>
     </>

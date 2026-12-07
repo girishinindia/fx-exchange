@@ -5,7 +5,8 @@ import { postPayoutAction } from "@/app/actions/clients";
 import { useFormAction } from "@/components/useFormAction";
 import { Field, Icon, Note, SelectField } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
-import { formatINR, formatQty } from "@/lib/money";
+import { useBook } from "@/components/book";
+import { formatQty } from "@/lib/money";
 
 export type DueRow = { party_id: string; full_name: string; currency_code: string; fx_due: string; inr_value: string };
 export type CashRow = { code: string; name: string; currency_code: string; balance_fx: string };
@@ -17,6 +18,7 @@ const n = (v: string) => (v && !Number.isNaN(Number(v)) ? Number(v) : 0);
  * two rows here — and the form never lets more leave than is owed or than the desk holds.
  */
 export function PayoutForm({ due, cash, today, preselect }: { due: DueRow[]; cash: CashRow[]; today: string; preselect?: string }) {
+  const B = useBook();
   const [state, onSubmit, pending] = useFormAction<ActionState>(postPayoutAction, {});
   const key = (d: DueRow) => `${d.party_id}:${d.currency_code}`;
   const [picked, setPicked] = useState(preselect && due.some((d) => key(d) === preselect) ? preselect : "");
@@ -53,7 +55,7 @@ export function PayoutForm({ due, cash, today, preselect }: { due: DueRow[]; cas
 
       {row && (
         <div className="grid sm:grid-cols-3 gap-3 rounded-xl border border-sky-100 bg-sky-50/60 px-4 py-3 text-sm">
-          <Stat label="We owe them" value={`${formatQty(owed)} ${row.currency_code}`} note={`booked at ${formatINR(row.inr_value, { decimals: 0 })}`} />
+          <Stat label="We owe them" value={`${formatQty(owed)} ${row.currency_code}`} note={`booked at ${B.fm(row.inr_value, { decimals: 0 })}`} />
           <Stat label="Handing over" value={`${formatQty(giving)} ${row.currency_code}`} tone="sky" />
           <Stat label="Still to deliver" value={`${formatQty(Math.max(left, 0))} ${row.currency_code}`} tone={left < 0 ? "rose" : "slate"} />
         </div>

@@ -3,7 +3,8 @@ import Link from "next/link";
 import { Card, Icon, LinkButton, Note, PageHeader } from "@/components/ui";
 import { getCompanyInfo } from "@/lib/company";
 import { fmtDate, fyStartISO, todayISO } from "@/lib/format";
-import { formatINR, formatQty , formatRate } from "@/lib/money";
+import { fmB, T } from "@/lib/book";
+import { formatQty, formatRate } from "@/lib/money";
 import { getPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { currencyDue, listDeals } from "@/server/services/deals";
@@ -45,9 +46,9 @@ export default async function DealsPage({ searchParams }: PageProps<"/deals">) {
       />
 
       <div className="grid sm:grid-cols-3 gap-4">
-        <Tile label="Billed to clients" value={formatINR(totals.billed, { decimals: 0 })} sub="in the period below" icon="fa-file-invoice" />
-        <Tile label="What it cost us" value={formatINR(totals.cost, { decimals: 0 })} sub={`${company.primaryCurrency} at the rates it came in at`} icon="fa-cart-shopping" />
-        <Tile label={margin < 0 ? "Loss" : "Margin"} value={formatINR(Math.abs(margin), { decimals: 0 })}
+        <Tile label="Billed to clients" value={fmB(totals.billed, { decimals: 0 })} sub="in the period below" icon="fa-file-invoice" />
+        <Tile label="What it cost us" value={fmB(totals.cost, { decimals: 0 })} sub={`${company.primaryCurrency} at the rates it came in at`} icon="fa-cart-shopping" />
+        <Tile label={margin < 0 ? "Loss" : "Margin"} value={fmB(Math.abs(margin), { decimals: 0 })}
           sub={Number(totals.cost) > 0 ? `${marginPct.toFixed(2)}% of cost` : "billing − cost"} icon="fa-coins" tone={margin < 0 ? "rose" : "emerald"} />
       </div>
 
@@ -66,7 +67,7 @@ export default async function DealsPage({ searchParams }: PageProps<"/deals">) {
           <table className="w-full text-sm">
             <thead className="bg-sky-50/70 text-xs uppercase tracking-wide text-slate-500">
               <tr>
-                {["Voucher", "Date", "Client", "Given", "Rate", "Billed (₹)", "Cost (₹)", "Margin (₹)", "%"].map((h, i) => (
+                {["Voucher", "Date", "Client", "Given", "Rate", T("Billed (₹)"), T("Cost (₹)"), T("Margin (₹)"), "%"].map((h, i) => (
                   <th key={h} className={`px-3 py-2 font-semibold ${i >= 3 ? "text-right" : "text-left"}`}>{h}</th>
                 ))}
               </tr>
@@ -81,9 +82,9 @@ export default async function DealsPage({ searchParams }: PageProps<"/deals">) {
                     <td className="px-3 py-2"><Link href={`/parties/${d.client_id}`} className="text-slate-700 hover:underline">{d.client_name}</Link></td>
                     <td className="px-3 py-2 text-right tabular-nums">{formatQty(d.fx_amount)} {d.fx_currency}</td>
                     <td className="px-3 py-2 text-right tabular-nums text-slate-600">{formatRate(d.fx_to_inr_rate)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{formatINR(d.billed_inr)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums text-slate-600">{formatINR(d.src_cost_inr)}</td>
-                    <td className={`px-3 py-2 text-right tabular-nums font-medium ${m < 0 ? "text-rose-700" : "text-emerald-700"}`}>{formatINR(m)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{fmB(d.billed_inr)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-slate-600">{fmB(d.src_cost_inr)}</td>
+                    <td className={`px-3 py-2 text-right tabular-nums font-medium ${m < 0 ? "text-rose-700" : "text-emerald-700"}`}>{fmB(m)}</td>
                     <td className={`px-3 py-2 text-right tabular-nums ${m < 0 ? "text-rose-600" : "text-slate-500"}`}>{d.margin_pct ? `${Number(d.margin_pct).toFixed(2)}%` : "—"}</td>
                   </tr>
                 );
@@ -98,9 +99,9 @@ export default async function DealsPage({ searchParams }: PageProps<"/deals">) {
               <tfoot className="border-t border-sky-100 bg-sky-50/70 font-semibold">
                 <tr>
                   <td colSpan={5} className="px-3 py-2 text-right text-slate-600">{total} deal{total === 1 ? "" : "s"}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{formatINR(totals.billed)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{formatINR(totals.cost)}</td>
-                  <td className={`px-3 py-2 text-right tabular-nums ${margin < 0 ? "text-rose-700" : "text-emerald-700"}`}>{formatINR(margin)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmB(totals.billed)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmB(totals.cost)}</td>
+                  <td className={`px-3 py-2 text-right tabular-nums ${margin < 0 ? "text-rose-700" : "text-emerald-700"}`}>{fmB(margin)}</td>
                   <td className="px-3 py-2" />
                 </tr>
               </tfoot>
@@ -126,7 +127,7 @@ export default async function DealsPage({ searchParams }: PageProps<"/deals">) {
               <div key={`${d.party_id}-${d.currency_code}`} className="rounded-xl border border-sky-100 px-4 py-3">
                 <Link href={`/parties/${d.party_id}`} className="font-medium text-slate-800 hover:underline">{d.full_name}</Link>
                 <div className="mt-1 text-xl font-semibold tabular-nums text-slate-800">{formatQty(d.fx_due)} {d.currency_code}</div>
-                <div className="text-xs text-slate-500">booked at {formatINR(d.inr_value, { decimals: 0 })}</div>
+                <div className="text-xs text-slate-500">booked at {fmB(d.inr_value, { decimals: 0 })}</div>
               </div>
             ))}
           </div>

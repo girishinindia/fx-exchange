@@ -3,7 +3,8 @@ import Link from "next/link";
 import { Badge, Card, Icon, LinkButton, Note, PageHeader } from "@/components/ui";
 import { getCompanyInfo } from "@/lib/company";
 import { fmtDate, fyStartISO, todayISO } from "@/lib/format";
-import { formatINR, formatQty , formatRate } from "@/lib/money";
+import { fmB, T, bk } from "@/lib/book";
+import { formatQty, formatRate } from "@/lib/money";
 import { getPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { depositorSummary, listDeposits } from "@/server/services/deposits";
@@ -46,8 +47,8 @@ export default async function DepositsPage({ searchParams }: PageProps<"/deposit
 
       <div className="grid sm:grid-cols-3 gap-4">
         <SummaryTile label={`${company.primaryCurrency} brought in`} value={`${formatQty(totals.fx)} ${company.primaryCurrency}`} sub="in the period below" icon="fa-down-long" />
-        <SummaryTile label="Its value" value={formatINR(totals.inr, { decimals: 0 })} sub="at the rates agreed" icon="fa-indian-rupee-sign" />
-        <SummaryTile label="Still owed to depositors" value={formatINR(outstanding, { decimals: 0 })} sub="across all time, after settlements" icon="fa-hand-holding-dollar" tone="rose" />
+        <SummaryTile label="Its value" value={fmB(totals.inr, { decimals: 0 })} sub="at the rates agreed" icon={bk().isINR ? "fa-indian-rupee-sign" : "fa-coins"} />
+        <SummaryTile label="Still owed to depositors" value={fmB(outstanding, { decimals: 0 })} sub="across all time, after settlements" icon="fa-hand-holding-dollar" tone="rose" />
       </div>
 
       <Card>
@@ -68,7 +69,7 @@ export default async function DepositsPage({ searchParams }: PageProps<"/deposit
           <table className="w-full text-sm">
             <thead className="bg-sky-50/70 text-xs uppercase tracking-wide text-slate-500">
               <tr>
-                {["Voucher", "Date", "Depositor", "Amount", "Rate", "Value (₹)", "Still unspent", "Reference"].map((h, i) => (
+                {["Voucher", "Date", "Depositor", "Amount", "Rate", T("Value (₹)"), "Still unspent", "Reference"].map((h, i) => (
                   <th key={h} className={`px-3 py-2 font-semibold ${[3, 4, 5, 6].includes(i) ? "text-right" : "text-left"}`}>{h}</th>
                 ))}
               </tr>
@@ -81,7 +82,7 @@ export default async function DepositsPage({ searchParams }: PageProps<"/deposit
                   <td className="px-3 py-2"><Link href={`/parties/${d.depositor_id}`} className="text-slate-700 hover:underline">{d.depositor_name}</Link></td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatQty(d.fx_amount)} {d.currency_code.trim()}</td>
                   <td className="px-3 py-2 text-right tabular-nums text-slate-600">{formatRate(d.manual_rate)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{formatINR(d.inr_amount)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmB(d.inr_amount)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">
                     {Number(d.fx_unallocated) === 0
                       ? <Badge tone="slate">fully used</Badge>
@@ -131,8 +132,8 @@ export default async function DepositsPage({ searchParams }: PageProps<"/deposit
                       <span className="ml-2 text-xs text-slate-400">{d.party_code}</span></td>
                     <td className="px-3 py-2 text-right tabular-nums">{formatQty(d.currency_brought_in)} {company.primaryCurrency}</td>
                     <td className="px-3 py-2 text-right tabular-nums text-slate-600">{d.average_rate ? formatRate(d.average_rate) : "—"}</td>
-                    <td className="px-3 py-2 text-right tabular-nums text-slate-600">{formatINR(d.total_settled)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums font-medium">{formatINR(d.outstanding_inr)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-slate-600">{fmB(d.total_settled)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums font-medium">{fmB(d.outstanding_inr)}</td>
                     <td className="px-3 py-2 text-right">
                       {Number(d.outstanding_inr) > 0 && perms.has("voucher.create") && (
                         <Link href={`/entry?mode=pay&party=${d.party_id}`} className="text-sm font-medium text-sky-700 hover:underline">Settle</Link>

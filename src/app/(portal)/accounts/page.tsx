@@ -3,7 +3,8 @@ import Link from "next/link";
 import { ModalButton } from "@/components/ModalButton";
 import { Badge, Card, Icon, Note, PageHeader } from "@/components/ui";
 import { ACCOUNT_GROUPS, ACCOUNT_TYPES } from "@/lib/ledger";
-import { formatINR, formatQty } from "@/lib/money";
+import { fmB, T } from "@/lib/book";
+import { formatQty } from "@/lib/money";
 import { getPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { withTenant } from "@/lib/db";
@@ -29,7 +30,7 @@ export default async function AccountsPage() {
   // Dr / Cr, the way an accountant reads a ledger: a debit balance and a credit balance, never a minus sign
   const paise = (v: string | number) => Math.round(Number(v) * 100);
   const drcr = (p: number) => p === 0 ? <span className="text-slate-400">0.00</span>
-    : <>{formatINR(Math.abs(p) / 100)} <span className={p > 0 ? "text-sky-700" : "text-amber-700"}>{p > 0 ? "Dr" : "Cr"}</span></>;
+    : <>{fmB(Math.abs(p) / 100)} <span className={p > 0 ? "text-sky-700" : "text-amber-700"}>{p > 0 ? "Dr" : "Cr"}</span></>;
   const totalDr = accounts.reduce((a, x) => a + Math.max(paise(x.balance_inr), 0), 0);
   const totalCr = accounts.reduce((a, x) => a + Math.max(-paise(x.balance_inr), 0), 0);
 
@@ -49,7 +50,7 @@ export default async function AccountsPage() {
         <Card key={g.type} title={ACCOUNT_TYPES[g.type]} icon="fa-folder-open" padded={false}>
           <table className="w-full text-sm">
             <thead className="bg-sky-50/70">
-              <tr>{["Code", "Name", "Kind", "Holds", "Balance (₹) Dr / Cr", ""].map((h, i) => (
+              <tr>{["Code", "Name", "Kind", "Holds", T("Balance (₹) Dr / Cr"), ""].map((h, i) => (
                 <th key={h + i} className={`px-4 py-2.5 text-xs font-semibold uppercase text-slate-500 ${i === 4 ? "text-right" : "text-left"}`}>{h}</th>
               ))}</tr>
             </thead>
@@ -85,8 +86,8 @@ export default async function AccountsPage() {
         </Card>
       ))}
       <div className={`flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border px-4 py-3 text-sm ${totalDr === totalCr ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-rose-200 bg-rose-50 text-rose-900"}`}>
-        <span>Total Dr <b className="tabular-nums">{formatINR(totalDr / 100)}</b></span>
-        <span>Total Cr <b className="tabular-nums">{formatINR(totalCr / 100)}</b></span>
+        <span>Total Dr <b className="tabular-nums">{fmB(totalDr / 100)}</b></span>
+        <span>Total Cr <b className="tabular-nums">{fmB(totalCr / 100)}</b></span>
         <span className="font-semibold">{totalDr === totalCr ? <><Icon name="fa-circle-check" className="mr-1" />Dr = Cr — the books balance</> : "Dr and Cr differ — check the latest vouchers"}</span>
         <span className="ml-auto flex gap-3 text-xs font-semibold">
           {perms.has("company.manage") && <Link href="/opening" className="text-sky-700 hover:underline">Opening balance sheet</Link>}

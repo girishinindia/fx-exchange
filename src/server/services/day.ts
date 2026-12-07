@@ -4,6 +4,7 @@ import { assertPermission, hasPermission, PermissionError } from "@/lib/permissi
 import { tenantOf, type Session } from "@/lib/session";
 import { postVoucher } from "./ledger";
 import { isPartyOpeningRef } from "@/server/party-opening-core";
+import { fmB, bk } from "@/lib/book";
 
 /**
  * The day sheet — the client's whiteboard read off the ledger.
@@ -45,8 +46,10 @@ type LineAgg = { voucher_id: string; account_id: string; fx: string; inr: string
 const num = (s: string | number | null | undefined) => Number(s ?? 0);
 const money = (n: number) => n.toFixed(2);
 const qty = (n: number) => n.toFixed(4);
-const fmtQty = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const fmtInr = (n: number) => "₹" + n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// lakh-crore commas only where the books are in rupees
+const fmtQty = (n: number) => n.toLocaleString(bk().isINR ? "en-IN" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// an amount in the company's book currency — ₹4,00,000.00, or AED 400,000.00 (lib/book.ts)
+const fmtInr = (n: number) => fmB(n);
 const fmtRate = (n: number) => { const s = n.toFixed(6).replace(/0+$/, ""); const [a, b = ""] = s.split("."); return `${a}.${b.padEnd(2, "0")}`; };
 
 export async function daySheet(s: Session, date?: string): Promise<DaySheet> {
@@ -296,7 +299,7 @@ export async function postTransfer(s: Session, t: TransferInput) {
   const amt = Number(t.inrAmount);
   if (!(amt > 0)) throw new Error("Enter the amount");
   const from = (t.from || "").toUpperCase(), to = (t.to || "").toUpperCase();
-  if (!from || !to || from === to) throw new Error("Choose where the rupees come from and where they go");
+  if (!from || !to || from === to) throw new Error("Choose where the money comes from and where it goes");
   const base = await baseCurrency(s);
   return postVoucher(s, {
     type: "JOURNAL", date: t.date, narration: t.narration ?? null, referenceNo: t.referenceNo ?? null, clientRef: t.clientRef ?? null,

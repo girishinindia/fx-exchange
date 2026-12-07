@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn, Icon } from "@/components/ui";
+import { useBook } from "@/components/book";
 
 /** The Simple portal's five words. `/parties` and `/reports` are the existing screens. */
 export const SIMPLE_TABS = [
@@ -30,6 +31,7 @@ export const SIMPLE_SHORTCUTS = [
  */
 export function SimpleHeader({ companyName, userName, isAdmin, children }: { companyName: string; userName: string; isAdmin: boolean; children?: React.ReactNode }) {
   const pathname = usePathname();
+  const B = useBook();
   const active = (href: string) => pathname === href || pathname.startsWith(href + "/");
   return (
     <header className="sticky top-0 z-20 bg-sky-600 text-white shadow">
@@ -54,7 +56,7 @@ export function SimpleHeader({ companyName, userName, isAdmin, children }: { com
           <span aria-hidden className="mx-1 hidden h-5 w-px bg-white/25 lg:block" />
 
           {SIMPLE_SHORTCUTS.map((t) => (
-            <Link key={t.href} href={t.href} title={t.title}
+            <Link key={t.href} href={t.href} title={B.txt(t.title)}
               className={cn(
                 "hidden items-center gap-2 rounded-full px-3 py-1.5 text-sm font-medium transition lg:flex",
                 active(t.href) ? "bg-white text-sky-700 shadow-sm" : "text-white/75 hover:bg-white/15 hover:text-white",

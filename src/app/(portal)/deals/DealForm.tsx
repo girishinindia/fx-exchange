@@ -5,7 +5,8 @@ import { postDealAction } from "@/app/actions/deals";
 import { useFormAction } from "@/components/useFormAction";
 import { Field, Icon, Note, SelectField } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
-import { formatINR, formatQty , formatRate } from "@/lib/money";
+import { useBook } from "@/components/book";
+import { formatQty, formatRate } from "@/lib/money";
 
 export type ClientOpt = { id: string; full_name: string; party_code: string; receivable_inr: string };
 export type DepositOpt = {
@@ -32,6 +33,7 @@ export function DealForm({
   baseCurrency: string;
   today: string;
 }) {
+  const B = useBook();
   const [state, onSubmit, pending] = useFormAction<ActionState>(postDealAction, {});
   const [clientId, setClientId] = useState("");
   const [fxCurrency, setFxCurrency] = useState(currencies[0] ?? "");
@@ -118,7 +120,7 @@ export function DealForm({
             value={billRate} onChange={(e) => setBillRate(e.target.value)} hint="Agreed with this client, for this deal" />
           <div className="rounded-lg border border-sky-100 bg-sky-50/70 px-3 py-2">
             <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Client is billed</div>
-            <div className="mt-0.5 text-xl font-semibold tabular-nums text-sky-800">{formatINR(billed)}</div>
+            <div className="mt-0.5 text-xl font-semibold tabular-nums text-sky-800">{B.fm(billed)}</div>
           </div>
         </div>
       </section>
@@ -141,12 +143,12 @@ export function DealForm({
             hint={`${formatQty(available)} ${primaryCurrency} unspent across ${deposits.length} deposit${deposits.length === 1 ? "" : "s"}`} />
           <div className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
             <div className="text-xs font-medium uppercase tracking-wide text-slate-500">It cost us</div>
-            <div className="mt-0.5 text-xl font-semibold tabular-nums text-slate-800">{formatINR(cost)}</div>
+            <div className="mt-0.5 text-xl font-semibold tabular-nums text-slate-800">{B.fm(cost)}</div>
             <div className="text-xs text-slate-500">{allocated > 0 ? `average ${formatRate(cost / allocated)} per ${primaryCurrency}` : "allocate to see the rate"}</div>
           </div>
           <div className={`rounded-lg border px-3 py-2 ${margin < 0 ? "border-rose-200 bg-rose-50" : "border-emerald-200 bg-emerald-50"}`}>
             <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{margin < 0 ? "Loss on this deal" : "Margin on this deal"}</div>
-            <div className={`mt-0.5 text-xl font-semibold tabular-nums ${margin < 0 ? "text-rose-700" : "text-emerald-700"}`}>{formatINR(Math.abs(margin))}</div>
+            <div className={`mt-0.5 text-xl font-semibold tabular-nums ${margin < 0 ? "text-rose-700" : "text-emerald-700"}`}>{B.fm(Math.abs(margin))}</div>
             <div className="text-xs text-slate-500">{cost > 0 ? `${marginPct.toFixed(2)}% of cost` : "billing − cost"}</div>
           </div>
         </div>
@@ -160,7 +162,7 @@ export function DealForm({
                 <th className="px-3 py-2 text-right font-semibold">Its rate</th>
                 <th className="px-3 py-2 text-right font-semibold">Unspent</th>
                 <th className="px-3 py-2 text-right font-semibold">Taken</th>
-                <th className="px-3 py-2 text-right font-semibold">Cost (₹)</th>
+                <th className="px-3 py-2 text-right font-semibold">{B.txt("Cost (₹)")}</th>
               </tr>
             </thead>
             <tbody>
@@ -185,7 +187,7 @@ export function DealForm({
                           className={`${cell} ${tooMuch ? "border-rose-300 bg-rose-50" : ""}`} />
                       )}
                     </td>
-                    <td className="px-3 py-1.5 text-right tabular-nums text-slate-600">{take ? formatINR(r2(take * Number(d.manual_rate))) : "—"}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums text-slate-600">{take ? B.fm(r2(take * Number(d.manual_rate))) : "—"}</td>
                   </tr>
                 );
               })}
@@ -199,7 +201,7 @@ export function DealForm({
               <tr>
                 <td colSpan={4} className="px-3 py-2 text-right text-slate-600">Allocated</td>
                 <td className={`px-3 py-2 text-right tabular-nums ${mismatch ? "text-rose-700" : "text-emerald-700"}`}>{formatQty(allocated)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{formatINR(cost)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{B.fm(cost)}</td>
               </tr>
             </tfoot>
           </table>
@@ -226,7 +228,7 @@ export function DealForm({
       {over && <Note tone="rose" icon="fa-circle-exclamation">Deposit {over.d.voucher_no} has only {formatQty(over.d.fx_unallocated)} {primaryCurrency} left.</Note>}
       {margin < 0 && ready && (
         <Note tone="amber" icon="fa-arrow-trend-down">
-          This deal sells below cost — {formatINR(Math.abs(margin))} will be posted as an exchange loss. It is recorded, not blocked.
+          This deal sells below cost — {B.fm(Math.abs(margin))} will be posted as an exchange loss. It is recorded, not blocked.
         </Note>
       )}
 

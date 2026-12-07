@@ -6,6 +6,7 @@ import { useFormAction } from "@/components/useFormAction";
 import { Field, Icon, Note, SelectField } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
 import { VOUCHER_TYPES, type VoucherType } from "@/lib/ledger";
+import { useBook } from "@/components/book";
 
 export type AccountOpt = { id: string; code: string; name: string; currency_code: string | null; is_control: boolean; party_kind: string | null };
 export type PartyOpt = { id: string; full_name: string; is_client: boolean; is_depositor: boolean };
@@ -26,6 +27,7 @@ export function VoucherForm({
   accounts: AccountOpt[]; parties: PartyOpt[]; baseCurrency: string; today: string;
   fixedType?: VoucherType; title?: string;
 }) {
+  const B = useBook();
   const [state, onSubmit, pending] = useFormAction<ActionState>(postVoucherAction, {});
   const [lines, setLines] = useState<Line[]>([blank(1), blank(2)]);
   const [type, setType] = useState<VoucherType>(fixedType ?? "JOURNAL");
@@ -62,7 +64,7 @@ export function VoucherForm({
   const debit = lines.filter((l) => l.dc === "D").reduce((a, l) => a + inr(l), 0);
   const credit = lines.filter((l) => l.dc === "C").reduce((a, l) => a + inr(l), 0);
   const diff = Math.round((debit - credit) * 100) / 100;
-  const money = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money = (v: number) => B.fm(v, { symbol: false });
   // Why Post is greyed out, in words — the footer's "Off by" alone was not enough.
   const whyNot =
     debit === 0 && credit === 0
@@ -108,7 +110,7 @@ export function VoucherForm({
       <div className="overflow-x-auto rounded-xl border border-sky-100">
         <table className="w-full text-sm">
           <thead className="bg-sky-50/70">
-            <tr>{["Account", "Party", "Currency", "Amount", "Rate", "₹ value", "Dr/Cr", ""].map((h, i) => (
+            <tr>{["Account", "Party", "Currency", "Amount", "Rate", B.txt("₹ value"), "Dr/Cr", ""].map((h, i) => (
               <th key={h + i} className={`px-2 py-2 text-xs font-semibold uppercase text-slate-500 ${[3, 4, 5].includes(i) ? "text-right" : "text-left"}`}>{h}</th>
             ))}</tr>
           </thead>

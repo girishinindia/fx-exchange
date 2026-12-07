@@ -1,4 +1,5 @@
 import "server-only";
+import { bookCode } from "@/lib/book";
 import { withTenant } from "@/lib/db";
 import { assertPermission } from "@/lib/permissions";
 import { tenantOf, type Session } from "@/lib/session";
@@ -156,7 +157,7 @@ export async function todo(s: Session): Promise<{ items: TodoItem[]; today: { co
       select count(*)::text as n, to_char(current_date, 'YYYY-MM-DD') as d from ex.voucher where voucher_date = current_date and status = 'POSTED'`;
     const items: TodoItem[] = [
       ...hand.map((r): TodoItem => ({ kind: "HAND_OVER", partyId: String(r.party_id), partyCode: r.party_code, partyName: r.full_name, currency: r.currency_code, fxAmount: r.fx_due, inrAmount: r.inr_value, carriedAt: null })),
-      ...collect.map((r): TodoItem => ({ kind: "COLLECT", partyId: String(r.party_id), partyCode: r.party_code, partyName: r.full_name, currency: "INR", fxAmount: null, inrAmount: r.receivable_inr, carriedAt: null })),
+      ...collect.map((r): TodoItem => ({ kind: "COLLECT", partyId: String(r.party_id), partyCode: r.party_code, partyName: r.full_name, currency: bookCode(), fxAmount: null, inrAmount: r.receivable_inr, carriedAt: null })),
       ...pay.map((r): TodoItem => ({ kind: "PAY", partyId: String(r.party_id), partyCode: r.party_code, partyName: r.full_name, currency: r.currency_code, fxAmount: r.fx_due, inrAmount: r.inr_value, carriedAt: Number(r.fx_due) ? (Number(r.inr_value) / Number(r.fx_due)).toFixed(6) : null })),
     ];
     return { items, today: { count: Number(t.n), date: t.d } };

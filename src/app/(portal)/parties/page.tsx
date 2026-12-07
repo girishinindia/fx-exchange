@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Badge, Card, Icon, LinkButton, Note, PageHeader } from "@/components/ui";
-import { formatINR } from "@/lib/money";
+import { fmB, T } from "@/lib/book";
 import { getPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { listParties } from "@/server/services/parties";
@@ -28,7 +28,7 @@ export default async function PartiesPage({ searchParams }: PageProps<"/parties"
       <PageHeader
         title="Depositors & clients"
         crumbs={["Parties"]}
-        subtitle="Depositors bring in currency and are owed rupees. Clients buy currency and pay rupees. A firm can be both."
+        subtitle={T("Depositors bring in currency and are owed rupees. Clients buy currency and pay rupees. A firm can be both.")}
         actions={
           <span className="flex flex-wrap gap-2">
             <LinkButton href="/parties/opening" icon="fa-user-clock" variant="ghost">Opening balances</LinkButton>
@@ -69,8 +69,8 @@ export default async function PartiesPage({ searchParams }: PageProps<"/parties"
                   {p.is_client && <Badge tone="sky">Client</Badge>}
                 </td>
                 <td className="px-4 py-2.5 text-slate-600">{p.phone ?? "—"}</td>
-                <td className="px-4 py-2.5 text-right tabular-nums">{Number(p.receivable_inr) ? formatINR(p.receivable_inr, { decimals: 0 }) : <span className="text-slate-400">—</span>}</td>
-                <td className="px-4 py-2.5 text-right tabular-nums">{Number(p.payable_inr) ? <span className="text-rose-700">{formatINR(p.payable_inr, { decimals: 0 })}</span> : <span className="text-slate-400">—</span>}</td>
+                <td className="px-4 py-2.5 text-right tabular-nums">{Number(p.receivable_inr) ? fmB(p.receivable_inr, { decimals: 0 }) : <span className="text-slate-400">—</span>}</td>
+                <td className="px-4 py-2.5 text-right tabular-nums">{Number(p.payable_inr) ? <span className="text-rose-700">{fmB(p.payable_inr, { decimals: 0 })}</span> : <span className="text-slate-400">—</span>}</td>
               </tr>
             ))}
           </tbody>

@@ -4,7 +4,7 @@ import { Card, Icon, Note, PageHeader } from "@/components/ui";
 import { getCompanyInfo } from "@/lib/company";
 import { withTenant } from "@/lib/db";
 import { todayISO } from "@/lib/format";
-import { formatINR } from "@/lib/money";
+import { fmB, T } from "@/lib/book";
 import { requirePermission } from "@/lib/permissions";
 import { tenantOf } from "@/lib/session";
 import { VoucherForm, type AccountOpt, type PartyOpt } from "../vouchers/VoucherForm";
@@ -43,7 +43,7 @@ export default async function OpeningPage({ searchParams }: PageProps<"/opening"
       <>
         <PageHeader title="Opening balance" crumbs={["Ledger"]} subtitle="The books are already open." />
         <Note tone="emerald" icon="fa-circle-check">
-          Opening balance <Link href={`/vouchers/${existing.id}`} className="underline font-medium">{existing.voucher_no}</Link> was posted for {formatINR(existing.total_inr)}.
+          Opening balance <Link href={`/vouchers/${existing.id}`} className="underline font-medium">{existing.voucher_no}</Link> was posted for {fmB(existing.total_inr)}.
           It is posted once and never again — any later correction is a journal voucher.
         </Note>
         <Note icon="fa-user-clock">
@@ -89,7 +89,7 @@ export default async function OpeningPage({ searchParams }: PageProps<"/opening"
         actions={<Link href="/opening" className="text-sm text-sky-700 underline">Back to the simple form</Link>}
       />
       <Note icon="fa-lightbulb">
-        Debit what you hold — cash and bank in each currency (with the rate it cost you), and rupees clients already owe you.
+        {T("Debit what you hold — cash and bank in each currency (with the rate it cost you), and rupees clients already owe you. ")}
         Credit what you owe — depositors, currency still to be delivered to clients. The difference goes to <b>Opening Balance Equity</b>,
         which is the company&apos;s own capital.
       </Note>

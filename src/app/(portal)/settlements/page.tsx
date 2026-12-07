@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Card, Icon, LinkButton, Note, PageHeader } from "@/components/ui";
 import { getCompanyInfo } from "@/lib/company";
 import { fmtDate, fyStartISO, todayISO } from "@/lib/format";
-import { formatINR } from "@/lib/money";
+import { fmB, T } from "@/lib/book";
 import { getPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { depositorSummary } from "@/server/services/deposits";
@@ -35,17 +35,17 @@ export default async function SettlementsPage({ searchParams }: PageProps<"/sett
       <PageHeader
         title="Settlements"
         crumbs={["Daily work"]}
-        subtitle="Rupees paid back to depositors. Pay in full or in part — whatever is left stays on their ledger."
+        subtitle={T("Rupees paid back to depositors. Pay in full or in part — whatever is left stays on their ledger.")}
         actions={perms.has("voucher.create") && <LinkButton href="/entry?mode=pay" icon="fa-plus">Pay a depositor</LinkButton>}
       />
 
       {owed.length > 0 ? (
-        <Card title={`Waiting to be paid — ${formatINR(outstanding, { decimals: 0 })} across ${owed.length} depositor${owed.length > 1 ? "s" : ""}`} icon="fa-hourglass-half">
+        <Card title={`Waiting to be paid — ${fmB(outstanding, { decimals: 0 })} across ${owed.length} depositor${owed.length > 1 ? "s" : ""}`} icon="fa-hourglass-half">
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {owed.map((d) => (
               <div key={d.party_id} className="rounded-xl border border-sky-100 px-4 py-3">
                 <Link href={`/parties/${d.party_id}`} className="font-medium text-slate-800 hover:underline">{d.full_name}</Link>
-                <div className="mt-1 text-xl font-semibold tabular-nums text-slate-800">{formatINR(d.outstanding_inr)}</div>
+                <div className="mt-1 text-xl font-semibold tabular-nums text-slate-800">{fmB(d.outstanding_inr)}</div>
                 <div className="flex items-center justify-between text-xs text-slate-500">
                   <span>{d.deposit_count} deposit{d.deposit_count === 1 ? "" : "s"}{d.last_deposit ? `, last ${fmtDate(d.last_deposit)}` : ""}</span>
                   {perms.has("voucher.create") && (
@@ -72,7 +72,7 @@ export default async function SettlementsPage({ searchParams }: PageProps<"/sett
           <table className="w-full text-sm">
             <thead className="text-xs uppercase tracking-wide text-slate-500">
               <tr>
-                {["Voucher", "Date", "Depositor", "Reference", "Amount (₹)"].map((h, i) => (
+                {["Voucher", "Date", "Depositor", "Reference", T("Amount (₹)")].map((h, i) => (
                   <th key={h} className={`px-3 py-2 font-semibold ${i === 4 ? "text-right" : "text-left"}`}>{h}</th>
                 ))}
               </tr>
@@ -84,7 +84,7 @@ export default async function SettlementsPage({ searchParams }: PageProps<"/sett
                   <td className="px-3 py-2 text-slate-600">{fmtDate(r.voucher_date)}</td>
                   <td className="px-3 py-2">{r.party_name ?? "—"}</td>
                   <td className="px-3 py-2 text-slate-500">{r.reference_no ?? "—"}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{formatINR(r.total_inr)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmB(r.total_inr)}</td>
                 </tr>
               ))}
               {rows.length === 0 && (
@@ -96,7 +96,7 @@ export default async function SettlementsPage({ searchParams }: PageProps<"/sett
             {rows.length > 0 && (
               <tfoot className="border-t border-sky-100 bg-sky-50/70 font-semibold">
                 <tr><td colSpan={4} className="px-3 py-2 text-right text-slate-600">{total} payment{total === 1 ? "" : "s"}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{formatINR(paid)}</td></tr>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmB(paid)}</td></tr>
               </tfoot>
             )}
           </table>

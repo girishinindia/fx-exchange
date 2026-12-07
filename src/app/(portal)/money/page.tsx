@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Card, Icon, LinkButton, Note } from "@/components/ui";
 import { getCompanyInfo } from "@/lib/company";
-import { formatINR, formatQty, formatRate } from "@/lib/money";
+import { fmB, T, bk } from "@/lib/book";
+import { formatQty, formatRate } from "@/lib/money";
 import { requirePermission } from "@/lib/permissions";
 import { liquidity, partyBalances } from "@/server/services/ledger";
 
@@ -32,15 +33,15 @@ export default async function MoneyPage() {
           <ul className="divide-y divide-sky-50">
             {cash.map((c) => (
               <li key={c.code} className="flex items-center justify-between px-4 py-2.5 text-sm">
-                <span className="font-semibold">{c.currency_code.trim() === base ? `₹ ${c.name.replace(/ — .*$/, "")}` : c.currency_code.trim()} <span className="font-normal text-slate-400">{c.currency_code.trim() === base ? "" : c.name}</span></span>
+                <span className="font-semibold">{c.currency_code.trim() === base ? `${bk().sign} ${c.name.replace(/ — .*$/, "")}` : c.currency_code.trim()} <span className="font-normal text-slate-400">{c.currency_code.trim() === base ? "" : c.name}</span></span>
                 <span className="text-right tabular-nums">
-                  <b>{c.currency_code.trim() === base ? formatINR(c.balance_inr, { decimals: 0 }) : `${formatQty(c.balance_fx)} ${c.currency_code.trim()}`}</b>
-                  {c.currency_code.trim() !== base && <div className="text-xs text-slate-500">{formatINR(c.balance_inr, { decimals: 0 })} · @ {Number(c.balance_fx) ? formatRate(Number(c.balance_inr) / Number(c.balance_fx)) : "—"}</div>}
+                  <b>{c.currency_code.trim() === base ? fmB(c.balance_inr, { decimals: 0 }) : `${formatQty(c.balance_fx)} ${c.currency_code.trim()}`}</b>
+                  {c.currency_code.trim() !== base && <div className="text-xs text-slate-500">{fmB(c.balance_inr, { decimals: 0 })} · @ {Number(c.balance_fx) ? formatRate(Number(c.balance_inr) / Number(c.balance_fx)) : "—"}</div>}
                 </span>
               </li>
             ))}
           </ul>
-          <div className="border-t border-sky-50 px-4 py-2.5 text-sm text-slate-600">Altogether <b>{formatINR(totalHeld, { decimals: 0 })}</b> in rupees. <span className="text-xs text-slate-500">Foreign currency here is mostly owed to clients — it is not free money.</span></div>
+          <div className="border-t border-sky-50 px-4 py-2.5 text-sm text-slate-600">Altogether <b>{fmB(totalHeld, { decimals: 0 })}</b>{T(" in rupees. ")}<span className="text-xs text-slate-500">Foreign currency here is mostly owed to clients — it is not free money.</span></div>
         </Card>
 
         <Card title="Who owes us" icon="fa-inbox" padded={false} actions={<LinkButton href="/reports/ageing" variant="ghost">Ageing</LinkButton>}>
@@ -49,14 +50,14 @@ export default async function MoneyPage() {
               {oweUs.map((b) => (
                 <li key={b.party_id + b.account_code} className="flex items-center justify-between px-4 py-2.5 text-sm">
                   <Link href={`/parties/${b.party_id}`} className="font-semibold text-slate-800 hover:text-sky-700">{b.full_name}</Link>
-                  <span className="flex items-center gap-2"><b className="tabular-nums">{formatINR(b.balance_inr, { decimals: 0 })}</b>
+                  <span className="flex items-center gap-2"><b className="tabular-nums">{fmB(b.balance_inr, { decimals: 0 })}</b>
                     <Link href={`/entry?mode=receive&party=${b.party_id}`} className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800 hover:bg-emerald-200">Collect</Link></span>
                 </li>
               ))}
             </ul>
           )}
-          {advances.length > 0 && <div className="border-t border-sky-50 px-4 py-2 text-xs text-slate-500">Paid in advance: {advances.map((a) => `${a.full_name} ${formatINR(-Number(a.balance_inr), { decimals: 0 })}`).join(" · ")}</div>}
-          <div className="border-t border-sky-50 px-4 py-2.5 text-sm text-slate-600">Total <b>{formatINR(d.totals.to_collect, { decimals: 0 })}</b></div>
+          {advances.length > 0 && <div className="border-t border-sky-50 px-4 py-2 text-xs text-slate-500">Paid in advance: {advances.map((a) => `${a.full_name} ${fmB(-Number(a.balance_inr), { decimals: 0 })}`).join(" · ")}</div>}
+          <div className="border-t border-sky-50 px-4 py-2.5 text-sm text-slate-600">Total <b>{fmB(d.totals.to_collect, { decimals: 0 })}</b></div>
         </Card>
 
         <Card title="Whom we owe" icon="fa-hand-holding-dollar" padded={false} actions={<LinkButton href="/reports/partybalances" variant="ghost">All balances</LinkButton>}>
@@ -64,14 +65,14 @@ export default async function MoneyPage() {
             {weOweDep.map((b) => (
               <li key={"d" + b.party_id} className="flex items-center justify-between px-4 py-2.5 text-sm">
                 <span><Link href={`/parties/${b.party_id}`} className="font-semibold text-slate-800 hover:text-sky-700">{b.full_name}</Link> <span className="text-xs text-slate-500">depositor</span></span>
-                <span className="flex items-center gap-2"><span className="text-right tabular-nums"><b>{Number(b.balance_fx) ? `${formatQty(-Number(b.balance_fx))} ${b.currency_code.trim()}` : formatINR(-Number(b.balance_inr), { decimals: 0 })}</b>{Number(b.balance_fx) ? <div className="text-xs text-slate-500">carried at {formatINR(-Number(b.balance_inr), { decimals: 0 })}</div> : null}</span>
+                <span className="flex items-center gap-2"><span className="text-right tabular-nums"><b>{Number(b.balance_fx) ? `${formatQty(-Number(b.balance_fx))} ${b.currency_code.trim()}` : fmB(-Number(b.balance_inr), { decimals: 0 })}</b>{Number(b.balance_fx) ? <div className="text-xs text-slate-500">carried at {fmB(-Number(b.balance_inr), { decimals: 0 })}</div> : null}</span>
                   <Link href={`/entry?mode=pay&party=${b.party_id}`} className="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold text-sky-800 hover:bg-sky-200">Pay</Link></span>
               </li>
             ))}
             {weOweCur.map((b) => (
               <li key={"c" + b.party_id + b.currency_code} className="flex items-center justify-between px-4 py-2.5 text-sm">
                 <span><Link href={`/parties/${b.party_id}`} className="font-semibold text-slate-800 hover:text-sky-700">{b.full_name}</Link> <span className="text-xs text-slate-500">currency to hand over</span></span>
-                <span className="flex items-center gap-2"><span className="text-right tabular-nums"><b>{formatQty(-Number(b.balance_fx))} {b.currency_code.trim()}</b><div className="text-xs text-slate-500">{formatINR(-Number(b.balance_inr), { decimals: 0 })}</div></span>
+                <span className="flex items-center gap-2"><span className="text-right tabular-nums"><b>{formatQty(-Number(b.balance_fx))} {b.currency_code.trim()}</b><div className="text-xs text-slate-500">{fmB(-Number(b.balance_inr), { decimals: 0 })}</div></span>
                   <Link href={`/entry?mode=handover&due=${b.party_id}:${b.currency_code.trim()}`} className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800 hover:bg-amber-200">Hand over</Link></span>
               </li>
             ))}
@@ -79,7 +80,7 @@ export default async function MoneyPage() {
           </ul>
         </Card>
       </div>
-      <p className="text-xs text-slate-500"><Icon name="fa-circle-info" className="mr-1" />Currency owed and rupees owed are two separate balances — neither cancels the other. Profit for the year is under <Link href="/reports/profitloss" className="text-sky-700 hover:underline">Reports → Profit &amp; loss</Link>.</p>
+      <p className="text-xs text-slate-500"><Icon name="fa-circle-info" className="mr-1" />{T("Currency owed and rupees owed are two separate balances — neither cancels the other. Profit for the year is under ")}<Link href="/reports/profitloss" className="text-sky-700 hover:underline">Reports → Profit &amp; loss</Link>.</p>
     </div>
   );
 }
