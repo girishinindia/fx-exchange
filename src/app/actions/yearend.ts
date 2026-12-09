@@ -71,7 +71,7 @@ export async function revalueAction(_p: ActionState, fd: FormData): Promise<Acti
       if (!m || typeof raw !== "string") continue;
       const rate = raw.trim();
       if (!rate) continue;
-      if (!/^\d{1,12}(\.\d{1,6})?$/.test(rate) || Number(rate) <= 0) {
+      if (!/^\d{1,12}(\.\d{1,12})?$/.test(rate) || Number(rate) <= 0) {
         return { error: `${m[1].toUpperCase()}: enter the closing rate as a number.` };
       }
       rates.push({ currency: m[1].toUpperCase(), rate });

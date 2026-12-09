@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Icon, cn } from "@/components/ui";
-import { useBook } from "@/components/book";
+import { useBook, useQuotes } from "@/components/book";
 import { SIDE_LABEL } from "@/lib/opening-lines";
 
 type Row = { key: number; currency: string; side: "DR" | "CR"; amount: string; rate: string; handOver: boolean };
@@ -19,7 +19,7 @@ const head = "px-2 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wide te
  * Cr (we owe them), the amount, and — for anything but rupees — the rate, typed every time in
  * the orange box. A foreign Cr row can be marked "to hand over" when it is a deal not yet
  * delivered rather than a depositor's money. The rupee value of each row and the net Dr or Cr
- * show as it is typed; the difference goes to Opening Balance Equity when it is posted.
+ * show as it is typed; the difference goes to the Capital Account when it is posted.
  *
  * Its rows travel with whatever form it sits in, as line.N.currency / side / amount / rate /
  * handOver.
@@ -31,6 +31,7 @@ export function OpeningLinesEditor({ baseCurrency, currencies, compact = false }
   compact?: boolean;
 }) {
   const B = useBook();
+  const Q = useQuotes();
   const all = [baseCurrency, ...currencies.filter((c) => c !== baseCurrency)];
   const [seq, setSeq] = useState(1);
   const [rows, setRows] = useState<Row[]>([{ key: 0, currency: baseCurrency, side: "DR", amount: "", rate: "", handOver: false }]);
@@ -47,7 +48,7 @@ export function OpeningLinesEditor({ baseCurrency, currencies, compact = false }
     const a = num(r.amount);
     if (!a) return 0;
     if (r.currency === baseCurrency) return Math.round(a * 100) / 100;
-    const rt = num(r.rate);
+    const rt = Q.rateNum(r.rate, r.currency);      // the stored rate the typed quote stands for
     return rt ? Math.round(a * rt * 100) / 100 : 0;
   };
   const dr = rows.filter((r) => r.side === "DR").reduce((a, r) => a + valueOf(r), 0);
@@ -62,7 +63,7 @@ export function OpeningLinesEditor({ baseCurrency, currencies, compact = false }
             <th className={cn(head, "w-24 text-left")}>Currency</th>
             <th className={cn(head, "w-44 text-left")}>Dr / Cr</th>
             <th className={cn(head, "text-right")}>Amount</th>
-            <th className={cn(head, "w-28 text-right")}>{B.txt("Rate ₹")}</th>
+            <th className={cn(head, "w-32 text-right")}>Rate</th>
             <th className={cn(head, "w-28 text-right")}>{B.txt("₹ value")}</th>
             <th className="w-8" />
           </tr>
@@ -100,8 +101,12 @@ export function OpeningLinesEditor({ baseCurrency, currencies, compact = false }
                 </td>
                 <td className="px-1 py-1">
                   {rupees ? <div className="py-1.5 text-right text-slate-300">—</div> : (
-                    <input name={`line.${i}.rate`} inputMode="decimal" value={r.rate} placeholder={B.txt("rate ₹")}
-                      onChange={(e) => set(r.key, { rate: e.target.value })} className={rateBox} aria-label={B.txt("Rate in rupees")} />
+                    <>
+                      <input type="hidden" name={`line.${i}.rate`} value={Q.toRate(r.rate, r.currency)} />
+                      <input inputMode="decimal" value={r.rate} placeholder="rate" title={Q.label(r.currency)}
+                        onChange={(e) => set(r.key, { rate: e.target.value })} className={rateBox} aria-label={`Rate — ${Q.label(r.currency)}`} />
+                      <div className="mt-0.5 text-right text-[10px] text-slate-400 whitespace-nowrap">{Q.label(r.currency)}</div>
+                    </>
                   )}
                 </td>
                 <td className="px-2 py-1.5 text-right text-sm tabular-nums text-slate-700">

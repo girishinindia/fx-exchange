@@ -20,11 +20,11 @@ export function BarChart({ data, title, format = "money", height = 180 }: { data
       <div className="relative" style={{ height }} role="img" aria-label={`${title}: ${data.map((d) => `${d.label} ${fmt(d.value)}`).join(", ")}`}>
         <div className="absolute inset-x-0 border-t border-slate-300" style={{ top: `${zero}%` }} />
         <div className="absolute inset-0 flex items-stretch gap-[2px]">
-          {data.map((d) => {
+          {data.map((d, i) => {
             const h = (Math.abs(d.value) / span) * 100;
             const neg = d.value < 0;
             return (
-              <div key={d.label} className="group relative flex-1 min-w-0">
+              <div key={`${i}-${d.label}`} className="group relative flex-1 min-w-0">
                 <div
                   className={cn("absolute inset-x-[15%] max-w-10 mx-auto", neg ? "bg-rose-400 rounded-b" : "bg-sky-500 rounded-t", "group-hover:opacity-80")}
                   style={neg ? { top: `${zero}%`, height: `${h}%` } : { bottom: `${100 - zero}%`, height: `${h}%` }}
@@ -42,7 +42,7 @@ export function BarChart({ data, title, format = "money", height = 180 }: { data
       </div>
       <div className="flex gap-[2px] mt-1">
         {data.map((d, i) => (
-          <div key={d.label} className="flex-1 min-w-0 text-center text-[10px] text-slate-400 truncate">{data.length <= 16 || i % Math.ceil(data.length / 12) === 0 ? d.label : ""}</div>
+          <div key={`${i}-${d.label}`} className="flex-1 min-w-0 text-center text-[10px] text-slate-400 truncate">{data.length <= 16 || i % Math.ceil(data.length / 12) === 0 ? d.label : ""}</div>
         ))}
       </div>
     </figure>

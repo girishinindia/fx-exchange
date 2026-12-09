@@ -10,7 +10,7 @@ const Account = z.object({
   id: optId(),
   name: z.string().trim().min(2, "Enter the account name").max(120),
   accountType: z.enum(["ASSET", "LIABILITY", "EQUITY", "INCOME", "EXPENSE"]),
-  accountGroup: z.enum(["CASH_BANK", "EXPENSE", "INCOME"]),
+  accountGroup: z.enum(["CASH_BANK", "EXPENSE", "INCOME", "EQUITY", "OTHER_LIABILITY", "OTHER_ASSET"]),
   currency: optText(3),
   note: optText(200),
   active: z.any().optional().transform((v) => v === undefined || v === "on" || v === "true" || v === "1"),

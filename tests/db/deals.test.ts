@@ -59,19 +59,19 @@ describe.skipIf(!ADMIN)("deals", () => {
       r.deal = { no: deal.voucher_no, billed: deal.billed_inr, cost: deal.src_cost_inr, margin: deal.margin_inr };
 
       r.lines = await tx`
-        select a.code, trim(l.currency_code) as cur, l.fx_amount::text as fx, l.manual_rate::text as rate,
+        select a.code, trim(l.currency_code) as cur, l.fx_amount::text as fx, round(l.manual_rate, 6)::text as rate,
                l.inr_amount::text as inr, l.dc
           from ex.voucher_line l join ex.account a on a.id = l.account_id
          where l.voucher_id = ${deal.voucher_id as string} order by l.line_no`;
 
       r.funding = await tx`
-        select f.fx_allocated::text as fx, f.manual_rate::text as rate, f.cost_inr::text as cost
+        select f.fx_allocated::text as fx, round(f.manual_rate, 6)::text as rate, f.cost_inr::text as cost
           from ex.deal_funding f order by f.id`;
 
       r.left = await tx`select voucher_no, fx_unallocated::text as un from ex.v_deposit_status order by voucher_no`;
       [r.status] = await tx`
         select average_cost_rate::text as cost_rate, margin_pct::text as pct, funding_slices::int as slices,
-               src_to_fx_rate::text as conv from ex.v_deal_status`;
+               round(src_to_fx_rate, 6)::text as conv from ex.v_deal_status`;
       [r.client] = await tx`
         select deal_count::int as deals, total_billed::text as billed, receivable_inr::text as owes,
                currency_payable_inr::text as owed_currency from ex.v_client_summary where party_id = ${c1}`;

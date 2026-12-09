@@ -42,7 +42,7 @@ export async function postVoucherAction(_p: ActionState, fd: FormData): Promise<
       const rate = String(fd.get(`line-${i}-rate`) ?? "").trim();
       const dc = String(fd.get(`line-${i}-dc`) ?? "").trim().toUpperCase();
       const party = String(fd.get(`line-${i}-party`) ?? "").trim();
-      const check = z.object({ fx: DEC("Amount", 4), rate: DEC("Rate", 6) }).safeParse({ fx, rate: rate || "1" });
+      const check = z.object({ fx: DEC("Amount", 4), rate: DEC("Rate", 12) }).safeParse({ fx, rate: rate || "1" });
       if (!check.success) return { error: `Line ${i + 1}: ${check.error.issues[0]?.message}` };
       if (dc !== "D" && dc !== "C") return { error: `Line ${i + 1}: choose debit or credit` };
       lines.push({

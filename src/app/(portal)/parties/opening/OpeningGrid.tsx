@@ -7,8 +7,8 @@ import { useFormAction } from "@/components/useFormAction";
 import { OpeningLinesEditor } from "@/components/OpeningLinesEditor";
 import { Badge, Icon, cn } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
-import { useBook } from "@/components/book";
-import { formatQty, formatRate } from "@/lib/money";
+import { useBook, useQuotes } from "@/components/book";
+import { formatQty } from "@/lib/money";
 import type { OpeningRow } from "@/server/party-opening-core";
 
 const newNonce = () =>
@@ -48,6 +48,7 @@ export function OpeningGrid({ rows, asOn, baseCurrency, currencies, canPost, foc
 
 function Row({ r, asOn, baseCurrency, currencies, canPost, focused }: { r: OpeningRow; asOn: string; baseCurrency: string; currencies: string[]; canPost: boolean; focused: boolean }) {
   const B = useBook();
+  const Q = useQuotes();
   const [state, onSubmit, pending] = useFormAction<ActionState>(postPartyOpeningAction, {});
   // one per row, for as long as the row is a form: a double click or a retry after a dropped
   // connection is the same attempt and posts once. A successful post turns the row into its
@@ -81,7 +82,7 @@ function Row({ r, asOn, baseCurrency, currencies, canPost, focused }: { r: Openi
               <SideChip side={l.side} />
               {l.kind === "rupees"
                 ? <b>{B.fm(l.inr)}</b>
-                : <><b>{formatQty(l.units)} {l.currency}</b> <span className="text-slate-500">@ {formatRate(Number(l.rate))} = {B.fm(l.inr)}</span></>}
+                : <><b>{formatQty(l.units)} {l.currency}</b> <span className="text-slate-500">@ {Q.show(l.rate, l.currency)} = {B.fm(l.inr)}</span></>}
               {l.kind === "handover" && <span className="text-[11px] text-slate-400">to hand over</span>}
             </div>
           ))}

@@ -121,6 +121,107 @@ export function formatRate(v: Num, min = 2, max = 6): string {
   return `${i}.${trimmed.length >= min ? trimmed : trimmed.padEnd(min, "0")}`;
 }
 
+// ------------------------------------------------------------------ quoted rates (0028)
+// A rate is stored as "book currency per 1 unit", to 12 decimals. A desk quotes some currencies
+// the other way round — with books in USD nobody says "0.009881 USD per rupee", they say
+// "101.20 rupees to the dollar". ex.company_currency.quote_inverse records which way each
+// currency is quoted; what is stored never changes direction, only what is typed and shown.
+//
+// One rule, used by every screen and by the server: the value of a line is
+//     round(units × stored rate, 2)
+// and the stored rate is the quote itself, or 1 ÷ quote to 12 decimals. Because the preview on
+// the screen and the posting in the database both go through the same stored rate, the figure
+// the operator sees is always the figure that is posted.
+export const RATE_DP = 12;
+
+/** the quote as typed → the rate that is stored (book currency per 1 unit) */
+export function quoteToRate(quote: Num, inverse: boolean): Decimal {
+  const q = D(quote);
+  if (!inverse) return q.toDecimalPlaces(RATE_DP);
+  return q.isZero() ? D(0) : D(1).div(q).toDecimalPlaces(RATE_DP);
+}
+
+/** book-currency value of `units` at a typed quote */
+export function quoteValue(units: Num, quote: Num, inverse: boolean): Decimal {
+  return D(units).times(quoteToRate(quote, inverse)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+}
+
+/**
+ * a stored rate → the figure the desk quotes.
+ *
+ * Turning 1 ÷ quote back into the quote can only be as exact as the twelve decimals kept: a
+ * rupee at 0.009881422925 has ten digits that mean something, a rupiah at 0.000061535621 only
+ * eight. The quote is therefore given to one digit fewer than the stored rate carries (and never
+ * more than `maxDp` decimals), so 101.20 comes back as 101.20 and 16250.75 as 16250.75 — not
+ * with a tail of arithmetic noise.
+ */
+export function rateToQuote(rate: Num, inverse: boolean, maxDp = 6): Decimal {
+  const r = D(rate);
+  if (!inverse) return r;
+  if (r.isZero() || r.isNegative()) return D(0);
+  const q = D(1).div(r);
+  const carried = RATE_DP + r.e + 1;                    // significant digits in the stored rate
+  const whole = Math.max(q.e + 1, 0);                   // digits before the quote's decimal point
+  const dp = Math.max(0, Math.min(maxDp, carried - 1 - whole));
+  return q.toDecimalPlaces(dp);
+}
+
+/** "INR per 1 USD", or the other way round for a currency quoted inversely */
+export function quoteLabel(book: string, currency: string, inverse: boolean): string {
+  return inverse ? `${currency} per 1 ${book}` : `${book} per 1 ${currency}`;
+}
+
+/**
+ * How one company quotes its currencies — built from the book currency and the list of
+ * currencies quoted the other way round. Pure, so the server (lib/book.ts) and the browser
+ * (components/book.tsx) share it.
+ */
+export type Quotes = {
+  /** is this currency quoted as "units per 1 book currency"? */
+  inv: (currency: string | null | undefined) => boolean;
+  /** the words that go over a rate box */
+  label: (currency: string) => string;
+  /** typed quote → the stored rate, as the string a form posts ("" while nothing usable is typed) */
+  toRate: (quote: string, currency: string) => string;
+  /** typed quote → the stored rate as a number, for a preview */
+  rateNum: (quote: string, currency: string) => number;
+  /**
+   * a stored rate → the quote, formatted for a screen. `avg` marks a figure worked out from a
+   * balance (value ÷ units) rather than typed: for a currency quoted the other way round it is
+   * shown to four decimals, because the paise lost in the value would otherwise show as noise.
+   */
+  show: (rate: Num | null | undefined, currency: string, opts?: { avg?: boolean }) => string;
+  /** a stored rate → the quote as a plain figure for an input box */
+  plain: (rate: Num | null | undefined, currency: string) => string;
+  /** a figure worked out by the desk (total ÷ units) → the stored-rate string */
+  fromNumber: (rate: number) => string;
+};
+
+export function quotesFor(book: string, inverse: readonly string[]): Quotes {
+  const set = new Set(inverse.map((c) => c.trim().toUpperCase()));
+  const inv = (c: string | null | undefined) => !!c && set.has(c.trim().toUpperCase());
+  const clean = (q: string) => q.replace(/,/g, "").trim();
+  const usable = (q: string) => /^\d*\.?\d+$|^\d+\.$/.test(q) && Number(q) > 0;
+  const trim = (d: Decimal) => d.toFixed(RATE_DP).replace(/\.?0+$/, "");
+  const toRate = (quote: string, currency: string) => {
+    const q = clean(quote);
+    if (!usable(q)) return q;                         // let the server say what is wrong with it
+    return trim(quoteToRate(q, inv(currency)));
+  };
+  return {
+    inv,
+    label: (c) => quoteLabel(book === "INR" ? "₹" : book, c, inv(c)),
+    toRate,
+    rateNum: (quote, currency) => { const r = Number(toRate(quote, currency)); return Number.isFinite(r) ? r : 0; },
+    show: (rate, c, opts) => {
+      if (rate == null || rate === "" || !Number.isFinite(Number(rate))) return "";
+      return formatRate(rateToQuote(rate, inv(c), inv(c) && opts?.avg ? 4 : 6));
+    },
+    plain: (rate, c) => (rate == null || rate === "" ? "" : rateToQuote(rate, inv(c)).toString()),
+    fromNumber: (rate) => (Number.isFinite(rate) && rate > 0 ? trim(D(rate.toPrecision(15))) : ""),
+  };
+}
+
 /** quantity × rate, rounded to paise */
 export function amount(quantity: Num, rate: Num): Decimal {
   return D(quantity).mul(rate).toDecimalPlaces(2);

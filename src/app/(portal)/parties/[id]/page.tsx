@@ -4,8 +4,8 @@ import { notFound } from "next/navigation";
 import { Badge, Card, Icon, Kpi, LinkButton, Note, PageHeader } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
 import { balanceLabel, partyAccountLabel, partyBalanceWords } from "@/lib/ledger";
-import { fmB, T } from "@/lib/book";
-import { formatQty, formatRate } from "@/lib/money";
+import { fmB, qt, T } from "@/lib/book";
+import { formatQty } from "@/lib/money";
 import { getPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { DepositorCycle, type Cycle } from "@/components/DepositorCycle";
@@ -131,7 +131,7 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
               {op.opening.lines.map((l, i) => (
                 <span key={i} className="inline-flex items-baseline gap-1.5">
                   <SideChip side={l.side} />
-                  {l.kind === "rupees" ? <b>{fmB(l.inr)}</b> : <><b>{formatQty(l.units)} {l.currency}</b> @ {formatRate(Number(l.rate))}</>}
+                  {l.kind === "rupees" ? <b>{fmB(l.inr)}</b> : <><b>{formatQty(l.units)} {l.currency}</b> @ {qt().show(l.rate, l.currency)}</>}
                   {l.kind === "handover" && <span className="text-[11px] text-slate-400">to hand over</span>}
                 </span>
               ))}
@@ -204,7 +204,7 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
                     <td className="px-3 py-2.5 whitespace-normal min-w-[12rem]">{e.is_opening && <span className="mr-1.5"><Badge tone="amber">Opening</Badge></span>}{e.narration ?? e.voucher_type}</td>
                     <td className="px-3 py-2.5">{e.currency_code.trim()}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{formatQty(e.fx_amount, 2)}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums text-slate-500">{Number(e.manual_rate) === 1 ? "—" : formatRate(e.manual_rate)}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums text-slate-500">{Number(e.manual_rate) === 1 ? "—" : qt().show(e.manual_rate, e.currency_code.trim())}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{Number(e.debit_inr) ? fmB(e.debit_inr) : ""}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{Number(e.credit_inr) ? fmB(e.credit_inr) : ""}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums font-medium">{partyBalanceWords(e.account_group, e.running, inr)}</td>

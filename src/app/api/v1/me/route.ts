@@ -1,4 +1,5 @@
 import { json, withApi } from "@/lib/api";
+import { bookInverse } from "@/lib/book";
 import { getCompanyInfo } from "@/lib/company";
 import { getPermissions } from "@/lib/permissions";
 
@@ -13,6 +14,9 @@ export const GET = withApi(async (_req, s) => {
       id: String(s.companyId), code: company.code, name: company.name,
       bookCurrency: company.baseCurrency, dealCurrency: company.primaryCurrency,
       dealCurrencyLocked: company.primaryLocked, fiscalYearStartMonth: company.fiscalYearStartMonth,
+      // currencies whose rate the desk types and shows as "units per 1 book currency" (0028).
+      // Every rate sent to or read from this API stays "book currency per 1 unit".
+      quoteInverse: bookInverse(),
     },
     permissions: [...perms].sort(),
   });

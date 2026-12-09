@@ -5,11 +5,10 @@ import { revalueAction } from "@/app/actions/yearend";
 import { useFormAction } from "@/components/useFormAction";
 import { Field, Icon, Note } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
-import { useBook } from "@/components/book";
-import { formatQty, formatRate } from "@/lib/money";
+import { useBook, useQuotes } from "@/components/book";
+import { formatQty } from "@/lib/money";
 import type { OpenPosition } from "@/server/services/yearend";
 
-const n = (v: string) => (v && !Number.isNaN(Number(v)) ? Number(v) : 0);
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 /**
@@ -19,11 +18,13 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
  */
 export function RevalueForm({ positions, baseCurrency, today }: { positions: OpenPosition[]; baseCurrency: string; today: string }) {
   const B = useBook();
+  const Q = useQuotes();
   const [state, onSubmit, pending] = useFormAction<ActionState>(revalueAction, {});
   const [rates, setRates] = useState<Record<string, string>>({});
 
   const preview = positions.map((p) => {
-    const rate = n(rates[p.currency_code] ?? "");
+    // the box takes the quote the desk says; the arithmetic and the post use the stored rate
+    const rate = Q.rateNum(rates[p.currency_code] ?? "", p.currency_code.trim());
     const heldNow = r2(Number(p.held_fx) * rate);
     const owedNow = r2(Number(p.owed_fx) * rate);
     const change = rate > 0 ? r2((heldNow - Number(p.held_inr)) - (owedNow - Number(p.owed_inr))) : 0;
@@ -63,12 +64,14 @@ export function RevalueForm({ positions, baseCurrency, today }: { positions: Ope
                   <div className="text-xs text-slate-500">{B.fm(p.held_inr, { decimals: 0 })}</div></td>
                 <td className="px-3 py-2 text-right tabular-nums">{formatQty(p.owed_fx)}
                   <div className="text-xs text-slate-500">{B.fm(p.owed_inr, { decimals: 0 })}</div></td>
-                <td className="px-3 py-2 text-right tabular-nums text-slate-600">{p.carrying_rate ? formatRate(p.carrying_rate) : "—"}</td>
+                <td className="px-3 py-2 text-right tabular-nums text-slate-600">{p.carrying_rate ? Q.show(p.carrying_rate, p.currency_code.trim(), { avg: true }) : "—"}</td>
                 <td className="px-3 py-2 text-right w-32">
-                  <input name={`rate-${p.currency_code}`} value={rates[p.currency_code] ?? ""} inputMode="decimal"
-                    placeholder={p.carrying_rate ? formatRate(p.carrying_rate) : "0.00"}
+                  <input type="hidden" name={`rate-${p.currency_code}`} value={Q.toRate(rates[p.currency_code] ?? "", p.currency_code.trim())} />
+                  <input value={rates[p.currency_code] ?? ""} inputMode="decimal" title={Q.label(p.currency_code.trim())} aria-label={`Closing rate — ${Q.label(p.currency_code.trim())}`}
+                    placeholder={p.carrying_rate ? Q.show(p.carrying_rate, p.currency_code.trim(), { avg: true }) : "0.00"}
                     onChange={(e) => setRates((s) => ({ ...s, [p.currency_code]: e.target.value }))}
                     className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm text-right focus:outline-none focus:ring-2 focus:ring-sky-200" />
+                  <div className="mt-0.5 text-[10px] text-slate-400 whitespace-nowrap">{Q.label(p.currency_code.trim())}</div>
                 </td>
                 <td className={`px-3 py-2 text-right tabular-nums ${change < 0 ? "text-rose-700" : change > 0 ? "text-emerald-700" : "text-slate-400"}`}>
                   {rate > 0 ? B.fm(change) : "—"}

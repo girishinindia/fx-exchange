@@ -5,7 +5,7 @@ import { postDepositAction } from "@/app/actions/deposits";
 import { useFormAction } from "@/components/useFormAction";
 import { Field, Icon, Note, SelectField } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
-import { useBook } from "@/components/book";
+import { useBook, useQuotes } from "@/components/book";
 import { formatQty } from "@/lib/money";
 
 export type DepositorOpt = {
@@ -28,7 +28,7 @@ const n = (v: string) => (v && !Number.isNaN(Number(v)) ? Number(v) : 0);
  * voucher says so in as many words.
  */
 export function DepositForm({
-  depositors, currencies, primaryCurrency, baseCurrency, today,
+  depositors, currencies, primaryCurrency, today,
 }: {
   depositors: DepositorOpt[];
   /** every currency this company deals in, so a depositor may hand over any of them */
@@ -36,6 +36,7 @@ export function DepositForm({
   primaryCurrency: string; baseCurrency: string; today: string;
 }) {
   const B = useBook();
+  const Q = useQuotes();   // rates are typed and shown as the desk quotes them; the stored rate is posted
   const [state, onSubmit, pending] = useFormAction<ActionState>(postDepositAction, {});
   const [currency, setCurrency] = useState(primaryCurrency);
   const [fx, setFx] = useState("");
@@ -45,7 +46,7 @@ export function DepositForm({
 
   const asPrimary = currency === primaryCurrency;
   const dollars = asPrimary ? n(fx) : Math.round(n(fx) * n(conv) * 10000) / 10000;
-  const inr = Math.round(dollars * n(rate) * 100) / 100;
+  const inr = Math.round(dollars * Q.rateNum(rate, primaryCurrency) * 100) / 100;
   const chosen = depositors.find((d) => d.id === depositorId);
   const owed = Number(chosen?.outstanding_fx ?? 0);
   const owedCur = chosen?.outstanding_currency?.trim() || primaryCurrency;
@@ -85,7 +86,7 @@ export function DepositForm({
         <Field label={`Amount in ${currency}`} name="fxAmount" required inputMode="decimal" placeholder="10000.00"
           value={fx} onChange={(e) => setFx(e.target.value)} hint="What the depositor actually handed over" />
         {asPrimary ? (
-          <Field label={`Rate — 1 ${primaryCurrency} in ${baseCurrency}`} name="rate" required inputMode="decimal" placeholder="86.00"
+          <Field label={`Rate — ${Q.label(primaryCurrency)}`} required inputMode="decimal" placeholder="86.00"
             value={rate} onChange={(e) => setRate(e.target.value)} hint={`Values the ${primaryCurrency} in the books today. It does not decide what the depositor is paid — that rate is agreed on the day you settle them.`} />
         ) : (
           <Field label={`1 ${currency} in ${primaryCurrency}`} name="toPrimaryRate" required inputMode="decimal" placeholder="1.08"
@@ -93,9 +94,10 @@ export function DepositForm({
         )}
       </div>
 
+      <input type="hidden" name="rate" value={Q.toRate(rate, primaryCurrency)} />
       <div className="grid md:grid-cols-3 gap-3">
         {!asPrimary && (
-          <Field label={`Rate — 1 ${primaryCurrency} in ${baseCurrency}`} name="rate" required inputMode="decimal" placeholder="86.00"
+          <Field label={`Rate — ${Q.label(primaryCurrency)}`} required inputMode="decimal" placeholder="86.00"
             value={rate} onChange={(e) => setRate(e.target.value)} hint="What the dollars are worth today" />
         )}
         <div className={`rounded-xl border border-sky-100 bg-sky-50/60 px-4 py-3 ${asPrimary ? "md:col-span-3" : "md:col-span-2"}`}>

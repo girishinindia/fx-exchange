@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Card, Icon, LinkButton, Note } from "@/components/ui";
 import { getCompanyInfo } from "@/lib/company";
-import { fmB, T, bk } from "@/lib/book";
-import { formatQty, formatRate } from "@/lib/money";
+import { fmB, T, bk, qt } from "@/lib/book";
+import { formatQty } from "@/lib/money";
 import { requirePermission } from "@/lib/permissions";
 import { liquidity, partyBalances } from "@/server/services/ledger";
 
@@ -36,7 +36,7 @@ export default async function MoneyPage() {
                 <span className="font-semibold">{c.currency_code.trim() === base ? `${bk().sign} ${c.name.replace(/ — .*$/, "")}` : c.currency_code.trim()} <span className="font-normal text-slate-400">{c.currency_code.trim() === base ? "" : c.name}</span></span>
                 <span className="text-right tabular-nums">
                   <b>{c.currency_code.trim() === base ? fmB(c.balance_inr, { decimals: 0 }) : `${formatQty(c.balance_fx)} ${c.currency_code.trim()}`}</b>
-                  {c.currency_code.trim() !== base && <div className="text-xs text-slate-500">{fmB(c.balance_inr, { decimals: 0 })} · @ {Number(c.balance_fx) ? formatRate(Number(c.balance_inr) / Number(c.balance_fx)) : "—"}</div>}
+                  {c.currency_code.trim() !== base && <div className="text-xs text-slate-500">{fmB(c.balance_inr, { decimals: 0 })} · @ {Number(c.balance_fx) ? qt().show(Number(c.balance_inr) / Number(c.balance_fx), c.currency_code.trim(), { avg: true }) : "—"}</div>}
                 </span>
               </li>
             ))}

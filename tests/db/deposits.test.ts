@@ -148,7 +148,7 @@ describe.skipIf(!ADMIN)("deposits and settlements", () => {
         to_primary_rate: "1.08", rate: "86",
       });
       r.posted = { received: d.received_currency, amount: d.received_amount,
-                   toPrimary: d.to_primary_rate, dollars: d.fx_amount, rupees: d.inr_amount };
+                   toPrimary: Number(d.to_primary_rate).toFixed(6), dollars: d.fx_amount, rupees: d.inr_amount };
 
       // the euros arrived and were changed — both are on the voucher, and they net to nothing
       r.lines = await tx`
@@ -166,7 +166,7 @@ describe.skipIf(!ADMIN)("deposits and settlements", () => {
 
       // the deposit remembers what actually came in, beside what it became
       [r.row] = await tx`
-        select received_currency, received_amount::text as recv, to_primary_rate::text as conv,
+        select received_currency, received_amount::text as recv, round(to_primary_rate, 6)::text as conv,
                currency_code, fx_amount::text as fx, was_converted
           from ex.v_deposit_status where depositor_id = ${d1}`;
 

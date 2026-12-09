@@ -15,7 +15,7 @@ export const VOUCHER_TYPES = {
 export type VoucherType = keyof typeof VOUCHER_TYPES;
 export const VOUCHER_TYPE_LIST = Object.keys(VOUCHER_TYPES) as VoucherType[];
 
-export const ACCOUNT_TYPES = { ASSET: "Asset", LIABILITY: "Liability", EQUITY: "Equity", INCOME: "Income", EXPENSE: "Expense" } as const;
+export const ACCOUNT_TYPES = { ASSET: "Assets", LIABILITY: "Liabilities", EQUITY: "Capital", INCOME: "Income", EXPENSE: "Expenses" } as const;
 export type AccountType = keyof typeof ACCOUNT_TYPES;
 
 export const ACCOUNT_GROUPS = {
@@ -23,7 +23,9 @@ export const ACCOUNT_GROUPS = {
   RECEIVABLE: "Receivable",
   PAYABLE: "Payable",
   CURRENCY_PAYABLE: "Currency payable",
-  EQUITY: "Equity",
+  EQUITY: "Capital",
+  OTHER_ASSET: "Other asset",
+  OTHER_LIABILITY: "Loan / other payable",
   INCOME: "Income",
   EXPENSE: "Expense",
   ROUNDING: "Rounding",

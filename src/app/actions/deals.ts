@@ -13,7 +13,7 @@ const Deal = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date"),
   fxCurrency: z.string().trim().regex(/^[A-Za-z]{3}$/, "Choose the currency").transform((v) => v.toUpperCase()),
   fxAmount: decimalStr("Currency amount", 4),
-  fxToInrRate: decimalStr("Billing rate", 6),
+  fxToInrRate: decimalStr("Billing rate", 12),
   srcAmount: decimalStr("Amount spent", 4),
   referenceNo: optText(60),
   narration: optText(300),
@@ -34,12 +34,12 @@ export async function postDealAction(_p: ActionState, fd: FormData): Promise<Act
 
     const funding: FundingSlice[] = [];
     for (const [key, raw] of fd.entries()) {
-      const m = /^fund-(\d+)$/.exec(key);
+      const m = /^fund-(\d+|own)$/.exec(key);
       if (!m || typeof raw !== "string") continue;
       const amount = raw.trim();
       if (!amount || Number(amount) === 0) continue;
       if (!/^\d{1,15}(\.\d{1,4})?$/.test(amount)) return { error: `Allocation for deposit ${m[1]}: enter a number` };
-      funding.push({ depositId: Number(m[1]), fxAllocated: amount });
+      funding.push(m[1] === "own" ? { own: true, fxAllocated: amount } : { depositId: Number(m[1]), fxAllocated: amount });
     }
 
     const d = v.data;

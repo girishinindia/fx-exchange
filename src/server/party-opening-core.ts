@@ -19,7 +19,7 @@
  *      entry — receipts settle the oldest bill first, so the opening must be the oldest.
  *   3. A currency rate is typed every time. Nothing is remembered or filled in.
  *   4. Permissions are fn_post_voucher's own (voucher.create); the caller adds party.manage.
- *   5. No drawer moves. Only the party's accounts and Opening Balance Equity are touched.
+ *   5. No drawer moves. Only the party's accounts and the Capital Account are touched.
  *
  * The opening is a list of lines, one per currency, each Dr (they owe us) or Cr (we owe them) —
  * the way an accountant writes it. Where each line goes:
@@ -36,7 +36,6 @@
  */
 // type-only: erased at runtime, so the tests and the scenario can load this file on its own
 import type { Tx } from "@/lib/db";
-import { T } from "@/lib/book";
 
 /** Marks a party opening. Never typed by a person, so it cannot be faked from a form. */
 export const OPENING_REF_PREFIX = "party-opening:";
@@ -317,7 +316,7 @@ export async function postPartyOpening(tx: Tx, input: PartyOpeningInput): Promis
     if (l.side === "DR" && lines0.some((o) => o.currency === l.currency && o.side === "CR" && o.kind === l.kind)) {
       throw new OpeningRefused(
         l.kind === "rupees"
-          ? T("A client either owed us rupees or had paid ahead on the first day — not both. Enter only the difference.")
+          ? `A client either owed us ${bookWord(base)} or had paid ahead on the first day — not both. Enter only the difference.`
           : `${l.currency}: they cannot owe us and be owed by us at once — enter only the difference, Dr or Cr.`);
     }
   }
@@ -334,7 +333,7 @@ export async function postPartyOpening(tx: Tx, input: PartyOpeningInput): Promis
       (asOn.source === "books-start" ? " (the books start date in Company settings)." : ". Set a books start date of " + fmt(first) + " or earlier in Company settings."));
   }
 
-  // the lines — party side first, Opening Balance Equity balances it to the paisa
+  // the lines — party side first, the Capital Account balances it to the paisa
   const pid = partyId;
   const lines: Line[] = [];
   let dr = 0, cr = 0;
@@ -376,6 +375,9 @@ export async function postPartyOpening(tx: Tx, input: PartyOpeningInput): Promis
 type CheckedLine = { currency: string; side: OpeningSide; amount: string; rate: string; kind: OpeningLineKind };
 
 /** The older named fields, as lines. Empty ones give nothing. */
+/** The book currency in a sentence — "rupees", or the code. This file imports nothing from the app (scripts run it), so it cannot use lib/book. */
+const bookWord = (base: string) => (base === "INR" ? "rupees" : base);
+
 function linesFromNamed(input: PartyOpeningInput, base: string): OpeningLineInput[] {
   const out: OpeningLineInput[] = [];
   if (!blank(input.owesUsInr)) out.push({ currency: base, side: "DR", amount: String(input.owesUsInr) });
@@ -383,7 +385,7 @@ function linesFromNamed(input: PartyOpeningInput, base: string): OpeningLineInpu
   const named = (c: CurrencyLine | null | undefined, handOver: boolean, label: string) => {
     if (blankLine(c)) return;
     if (blank(c!.units)) throw new OpeningRefused(`${label}: enter how many units`);
-    if ((c!.currency ?? "").toString().trim().toUpperCase() === base) throw new OpeningRefused(T(`${label}: rupees go in the rupee boxes, not here`));
+    if ((c!.currency ?? "").toString().trim().toUpperCase() === base) throw new OpeningRefused(base === "INR" ? `${label}: rupees go in the rupee boxes, not here` : `${label}: ${base} goes in the ${base} boxes, not here`);
     out.push({ currency: c!.currency, side: "CR", amount: String(c!.units), rate: c!.rate, handOver });
   };
   named(input.handOver, true, "Currency to hand over");
@@ -407,7 +409,7 @@ function checkLine(l: OpeningLineInput, base: string, active: Set<string>): Chec
   if (!active.has(cur)) throw new OpeningRefused(`${label}: the company does not deal in ${cur}`);
   const units = amount(l.amount, `${label} — units`, 4);
   if (!units) throw new OpeningRefused(`${label}: enter how many units`);
-  const rate = amount(l.rate, `${label} — rate`, 6);
+  const rate = amount(l.rate, `${label} — rate`, 12);
   if (!rate) throw new OpeningRefused(`${label}: type the rate it is carried at`);
   const kind: OpeningLineKind = side === "CR" && l.handOver ? "handover" : "currency";
   return { currency: cur, side: side as OpeningSide, amount: units, rate, kind };

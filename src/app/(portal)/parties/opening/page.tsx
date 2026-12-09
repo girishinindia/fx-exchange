@@ -89,7 +89,7 @@ export default async function PartyOpeningPage({ searchParams }: PageProps<"/par
 
       <p className="text-xs text-slate-500">
         <Icon name="fa-circle-info" className="mr-1" />
-        Each row posts one journal — the party&apos;s side against <b>Opening Balance Equity</b>. No drawer moves and the
+        Each row posts one journal — the party&apos;s side against the <b>Capital Account</b>. No drawer moves and the
         day&apos;s result does not change. A currency is carried at the rate you type; nothing is filled in for you. To correct a posted
         opening, open its voucher and press <b>Reverse</b>, then post the right figures here.
       </p>

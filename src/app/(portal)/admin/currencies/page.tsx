@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
-import { enableCurrency, updateCurrency } from "@/app/actions/currencies";
+import { enableCurrency, setCurrencyQuote, updateCurrency } from "@/app/actions/currencies";
 import { ActionForm } from "@/components/ActionForm";
 import { ModalButton } from "@/components/ModalButton";
 import { Badge, Card, Field, Note, PageHeader, SelectField } from "@/components/ui";
 import { withTenant } from "@/lib/db";
+import { has0028 } from "@/lib/schema";
+import { quoteLabel } from "@/lib/money";
 import { requirePermission } from "@/lib/permissions";
 import { tenantOf } from "@/lib/session";
 
@@ -18,16 +20,23 @@ export const metadata: Metadata = { title: "Currencies" };
  * there is nothing to publish and nothing to look up. (Until Phase 7 this page showed a "Rate"
  * column fed by ex.v_current_rate, the retail counter's rate board — that view was dropped with
  * the rest of the counter and the column went on asking for it.)
+ *
+ * "Rate quoted as" (0028) is not a rate either: it is which way round the rate boxes ask for
+ * this currency — "INR per 1 USD", or "USD per 1 INR" for a currency worth far less than the
+ * one the books are kept in. What is stored never changes direction.
  */
-type Row = { id: string; currency_code: string; name: string; symbol: string | null; decimal_places: number; is_base: boolean; is_primary: boolean; is_active: boolean; display_order: number };
+type Row = { id: string; currency_code: string; name: string; symbol: string | null; decimal_places: number; is_base: boolean; is_primary: boolean; is_active: boolean; display_order: number; quote_inverse: boolean; book: string };
 
 export default async function CurrenciesPage() {
   const s = await requirePermission("currency.manage");
   if (s.preview) return <Note tone="amber">Needs a real login.</Note>;
 
-  const { rows, available } = await withTenant(await tenantOf(s), async (tx) => {
+  const { rows, available, canQuote } = await withTenant(await tenantOf(s), async (tx) => {
+    const canQuote = await has0028(tx);
+    const quoted = canQuote ? tx`cc.quote_inverse` : tx`false`;
     const rows = await tx<Row[]>`
-      select cc.id, cc.currency_code, m.name, m.symbol, m.decimal_places, cc.is_base, cc.is_active, cc.display_order,
+      select cc.id, cc.currency_code, m.name, m.symbol, m.decimal_places, cc.is_base, cc.is_active, cc.display_order, ${quoted} as quote_inverse,
+             trim(co.base_currency_code) as book,
              (cc.currency_code = co.primary_currency_code) as is_primary
         from ex.company_currency cc
         join ex.currency_master m on m.code = cc.currency_code
@@ -37,7 +46,7 @@ export default async function CurrenciesPage() {
       select code, name from ex.currency_master m
        where is_active and not exists (select 1 from ex.company_currency cc where cc.currency_code = m.code and cc.is_active)
        order by code`;
-    return { rows, available };
+    return { rows, available, canQuote };
   });
 
   return (
@@ -59,7 +68,7 @@ export default async function CurrenciesPage() {
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-sky-50/70">
-              <tr>{["Currency", "Name", "Symbol", "Decimals", "Order", "Status", ""].map((h) => <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">{h}</th>)}</tr>
+              <tr>{["Currency", "Name", "Symbol", "Decimals", "Order", "Rate quoted as", "Status", ""].map((h) => <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">{h}</th>)}</tr>
             </thead>
             <tbody>
               {rows.map((r) => (
@@ -73,6 +82,24 @@ export default async function CurrenciesPage() {
                   <td className="px-4 py-3">{r.symbol}</td>
                   <td className="px-4 py-3">{r.decimal_places}</td>
                   <td className="px-4 py-3 tabular-nums">{r.display_order}</td>
+                  <td className="px-4 py-3">
+                    {r.is_base ? <span className="text-slate-400">—</span> : (
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                        {quoteLabel(r.book, r.currency_code.trim(), r.quote_inverse)}
+                        {canQuote && <ModalButton icon="fa-right-left" title={`How is ${r.currency_code.trim()} quoted?`} variant="icon" tooltip="Quote it the other way round">
+                          <ActionForm action={setCurrencyQuote} closeOnSuccess>
+                            <input type="hidden" name="id" value={r.id} />
+                            <SelectField label="The rate boxes ask for" name="inverse" defaultValue={r.quote_inverse ? "1" : "0"}
+                              options={[
+                                { value: "0", label: `${quoteLabel(r.book, r.currency_code.trim(), false)} — how much one ${r.currency_code.trim()} costs` },
+                                { value: "1", label: `${quoteLabel(r.book, r.currency_code.trim(), true)} — how many ${r.currency_code.trim()} one ${r.book} buys` },
+                              ]} />
+                            <Note tone="slate">Choose the way the rate is said at the counter. With the books in {r.book}, a currency worth much less than one {r.book} is easier the second way — you type <b>101.20</b>, not 0.009881. Nothing already entered changes, and you can switch back at any time.</Note>
+                          </ActionForm>
+                        </ModalButton>}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-4 py-3">{r.is_active ? <Badge tone="emerald">Active</Badge> : <Badge tone="slate">Disabled</Badge>}</td>
                   <td className="px-4 py-3 text-right">
                     {!r.is_base && !r.is_primary && (
@@ -98,6 +125,8 @@ export default async function CurrenciesPage() {
         the company was set up and neither can be changed or switched off — every other currency
         here is one you deal out to clients, and the rate for that is agreed on the deal itself,
         never set here.
+        <b className="ml-2">Rate quoted as</b> is only which way round the rate is typed — as how
+        much one unit costs, or as how many units one {rows[0]?.book ?? "book currency"} buys. It never sets or remembers a rate.
       </Note>
     </>
   );

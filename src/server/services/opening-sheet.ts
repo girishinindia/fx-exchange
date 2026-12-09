@@ -3,11 +3,14 @@ import { withTenant } from "@/lib/db";
 import { getPermissions } from "@/lib/permissions";
 import { tenantOf, type Session } from "@/lib/session";
 import { OPENING_REF_PREFIX } from "@/server/party-opening-core";
-import { T, bk } from "@/lib/book";
+import { T, bk, qt } from "@/lib/book";
 
 /**
- * The opening balance sheet: everything the books started with, Dr against Cr, and the
- * difference — which is what Opening Balance Equity holds, the company's own capital.
+ * The opening balance sheet: everything the books started with — liabilities and capital on
+ * one side, assets on the other, and the two totals equal. The Capital Account is a line of its
+ * own on the credit side (on the debit side, if the company started owing more than it held);
+ * it is not shown as a "difference", because to an accountant a difference in opening balances
+ * is an error, and this is not one.
  *
  * Read from the posted opening vouchers themselves (the company's OPENING voucher and every
  * party opening journal still standing), so it always agrees with the ledger: there is no
@@ -31,12 +34,15 @@ export type OpeningBalanceSheet = {
   cr: SheetLine[];
   totalDr: string;
   totalCr: string;
-  /** Dr − Cr: positive is capital the company brought; negative, more owed than held */
+  /** total Dr − total Cr with the Capital Account included: 0.00 when the opening tallies */
   difference: string;
-  /** what Opening Balance Equity actually holds from these vouchers (credit positive) */
+  /** what the Capital Account (OB-EQUITY) holds from these vouchers (credit positive) */
   equity: string;
-  /** difference and equity agree to the paisa */
+  /** the two totals agree to the paisa */
   reconciles: boolean;
+  /** the two sides before the Capital Account takes its place: what is held and owed to us, and what we owe */
+  assets: string;
+  liabilities: string;
   vouchers: number;
 };
 
@@ -47,13 +53,12 @@ type Raw = {
 };
 
 /** 101.200000 → "101.20", 15.330000 → "15.33", 86.083942 → "86.083942" */
-const fmtRate = (v: string) => { const [i, f = ""] = v.split("."); const t = f.replace(/0+$/, ""); return `${i}.${t.length >= 2 ? t : t.padEnd(2, "0")}`; };
 const fmtQty = (v: string) => Number(v).toLocaleString(bk().isINR ? "en-IN" : "en-US", { maximumFractionDigits: 4, minimumFractionDigits: 2 });
 
 function labelOf(r: Raw, base: string): { label: string; detail: string | null } {
   const who = r.names ? (r.parties > 3 ? `${r.parties} parties` : r.names) : null;
   const foreign = r.currency !== base;
-  const qty = foreign ? `${fmtQty(r.fx)} ${r.currency}${r.rate ? ` @ ${fmtRate(r.rate)}` : ""}` : null;
+  const qty = foreign ? `${fmtQty(r.fx)} ${r.currency}${r.rate ? ` @ ${qt().show(r.rate, r.currency)}` : ""}` : null;
   switch (`${r.account_group}:${r.dc}`) {
     case "CASH_BANK:D": return { label: r.name, detail: qty };
     case "CASH_BANK:C": return { label: `${r.name} (overdrawn)`, detail: qty };
@@ -61,6 +66,7 @@ function labelOf(r: Raw, base: string): { label: string; detail: string | null }
     case "RECEIVABLE:C": return { label: T("Clients paid ahead — rupees"), detail: who };
     case "PAYABLE:D": return { label: `Parties owe us — ${r.currency}`, detail: [qty, who].filter(Boolean).join(" · ") };
     case "PAYABLE:C": return { label: `Depositors — we owe ${r.currency}`, detail: [qty, who].filter(Boolean).join(" · ") };
+    case "OTHER_LIABILITY:C": case "OTHER_ASSET:D": case "EQUITY:C": return { label: r.name, detail: qty };
     case "CURRENCY_PAYABLE:C": return { label: `Currency to hand over — ${r.currency}`, detail: [qty, who].filter(Boolean).join(" · ") };
     default: return { label: r.name, detail: [qty, who].filter(Boolean).join(" · ") || null };
   }
@@ -98,13 +104,24 @@ export async function openingBalanceSheet(s: Session): Promise<OpeningBalanceShe
       return { key: `${r.code}:${r.currency}:${r.dc}`, label: l.label, detail: l.detail, currency: r.currency, fx: r.fx, inr: Number(r.inr).toFixed(2) };
     });
     const dr = side("D"), cr = side("C");
+    // the Capital Account takes its place among the lines, on the side its balance is on
+    if (eq !== 0) {
+      const capital: SheetLine = {
+        key: "OB-EQUITY", label: "Capital Account",
+        detail: eq > 0 ? "the company's own capital" : "debit balance — the company started owing more than it held",
+        currency: co.base, fx: (Math.abs(eq) / 100).toFixed(2), inr: (Math.abs(eq) / 100).toFixed(2),
+      };
+      if (eq > 0) cr.unshift(capital); else dr.push(capital);
+    }
     const tDr = dr.reduce((a, l) => a + paise(l.inr), 0);
     const tCr = cr.reduce((a, l) => a + paise(l.inr), 0);
+    const assets = tDr - (eq < 0 ? -eq : 0), liabilities = tCr - (eq > 0 ? eq : 0);
     return {
+      assets: (assets / 100).toFixed(2), liabilities: (liabilities / 100).toFixed(2),
       baseCurrency: co.base, date: d, dr, cr,
       totalDr: (tDr / 100).toFixed(2), totalCr: (tCr / 100).toFixed(2),
       difference: ((tDr - tCr) / 100).toFixed(2), equity: (eq / 100).toFixed(2),
-      reconciles: tDr - tCr === eq, vouchers: n,
+      reconciles: tDr === tCr, vouchers: n,
     };
   });
 }

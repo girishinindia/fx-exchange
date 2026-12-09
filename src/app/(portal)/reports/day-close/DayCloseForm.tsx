@@ -6,8 +6,8 @@ import { dayCloseAction } from "@/app/actions/day";
 import { useFormAction } from "@/components/useFormAction";
 import { Icon, Note, cn } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
-import { useBook } from "@/components/book";
-import { formatQty, formatRate } from "@/lib/money";
+import { useBook, useQuotes } from "@/components/book";
+import { formatQty } from "@/lib/money";
 import type { DayClose } from "@/server/services/day";
 
 /**
@@ -17,6 +17,7 @@ import type { DayClose } from "@/server/services/day";
  */
 export function DayCloseForm({ initial, date }: { initial: DayClose; date: string }) {
   const B = useBook();
+  const Q = useQuotes();
   const [state, onSubmit, pending] = useFormAction<ActionState>(dayCloseAction, {});
   const result = useMemo<DayClose>(() => (state.ok && state.data?.json ? (JSON.parse(state.data.json) as DayClose) : initial), [state, initial]);
   const [rates, setRates] = useState<Record<string, string>>({});
@@ -34,15 +35,17 @@ export function DayCloseForm({ initial, date }: { initial: DayClose; date: strin
         {state.error && <div className="px-4 pt-3"><Note tone="rose">{state.error}</Note></div>}
         <table className="w-full text-sm tabular-nums">
           <thead className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            <tr><th className="px-4 py-2 text-left">Currency</th><th className="px-2 py-2 text-right">Held</th><th className="px-2 py-2 text-right">Carried at</th><th className="px-2 py-2 text-right">{B.txt("Closing rate ₹")}</th><th className="px-4 py-2 text-right">{B.txt("Value ₹")}</th></tr>
+            <tr><th className="px-4 py-2 text-left">Currency</th><th className="px-2 py-2 text-right">Held</th><th className="px-2 py-2 text-right">Carried at</th><th className="px-2 py-2 text-right">Closing rate</th><th className="px-4 py-2 text-right">{B.txt("Value ₹")}</th></tr>
           </thead>
           <tbody>
             {result.stock.map((r) => (
               <tr key={r.currency} className="border-t border-slate-100">
                 <td className="px-4 py-2 font-semibold text-slate-800">{r.currency}<div className="text-[11px] font-normal text-slate-500">{Number(r.owedToClientsFx) > 0 && `${formatQty(r.owedToClientsFx)} owed to clients`}{Number(r.owedToClientsFx) > 0 && Number(r.owedToDepositorsFx) > 0 && " · "}{Number(r.owedToDepositorsFx) > 0 && `${formatQty(r.owedToDepositorsFx)} owed to depositors`}</div></td>
                 <td className="px-2 py-2 text-right">{formatQty(r.fx)}</td>
-                <td className="px-2 py-2 text-right text-slate-600">{B.fm(r.carriedInr, { decimals: 2 })}<div className="text-[11px] text-slate-400">{r.carriedRate ? `@ ${formatRate(r.carriedRate)}` : ""}</div></td>
-                <td className="px-2 py-2 text-right"><input name={`rate:${r.currency}`} inputMode="decimal" value={rates[r.currency] ?? r.rate ?? ""} onChange={(e) => setRates((x) => ({ ...x, [r.currency]: e.target.value }))} placeholder="type" className={fieldCls} /></td>
+                <td className="px-2 py-2 text-right text-slate-600">{B.fm(r.carriedInr, { decimals: 2 })}<div className="text-[11px] text-slate-400">{r.carriedRate ? `@ ${Q.show(r.carriedRate, r.currency, { avg: true })}` : ""}</div></td>
+                <td className="px-2 py-2 text-right"><input type="hidden" name={`rate:${r.currency}`} value={Q.toRate(rates[r.currency] ?? (r.rate ? Q.plain(r.rate, r.currency) : ""), r.currency)} />
+                  <input inputMode="decimal" value={rates[r.currency] ?? (r.rate ? Q.plain(r.rate, r.currency) : "")} onChange={(e) => setRates((x) => ({ ...x, [r.currency]: e.target.value }))} placeholder="type" title={Q.label(r.currency)} aria-label={`Closing rate — ${Q.label(r.currency)}`} className={fieldCls} />
+                  <div className="mt-0.5 text-[10px] font-normal text-slate-400 whitespace-nowrap">{Q.label(r.currency)}</div></td>
                 <td className={cn("px-4 py-2 text-right font-semibold", r.valueInr ? "text-slate-900" : "text-slate-300")}>{r.valueInr ? B.fm(r.valueInr, { decimals: 2 }) : "—"}</td>
               </tr>
             ))}

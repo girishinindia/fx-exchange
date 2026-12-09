@@ -8,7 +8,7 @@ import { reverseVoucherAction } from "@/app/actions/yearend";
 import { getPermissions } from "@/lib/permissions";
 import { fmtDate, fmtTime } from "@/lib/format";
 import { VOUCHER_TYPES } from "@/lib/ledger";
-import { fmB, T } from "@/lib/book";
+import { fmB, T, qt } from "@/lib/book";
 import { formatQty } from "@/lib/money";
 import { requireSession } from "@/lib/session";
 import { getVoucher } from "@/server/services/ledger";
@@ -76,7 +76,7 @@ export default async function VoucherPage({ params }: PageProps<"/vouchers/[id]"
                   <td className="px-4 py-2.5">{l.party_id ? <Link href={`/parties/${l.party_id}`} className="text-sky-700">{l.party_name}</Link> : <span className="text-slate-400">—</span>}</td>
                   <td className="px-4 py-2.5 text-right">{l.currency_code.trim()}</td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{formatQty(l.fx_amount, 2)}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums text-slate-600">{Number(l.manual_rate) === 1 ? "—" : Number(l.manual_rate).toFixed(6)}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums text-slate-600">{Number(l.manual_rate) === 1 ? "—" : qt().show(l.manual_rate, (l.currency_code ?? "").trim())}</td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{l.dc === "D" ? fmB(l.inr_amount) : ""}</td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{l.dc === "C" ? fmB(l.inr_amount) : ""}</td>
                 </tr>

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Card, Icon, Note, PageHeader } from "@/components/ui";
 import { getCompanyInfo } from "@/lib/company";
 import { withTenant } from "@/lib/db";
+import { has0028 } from "@/lib/schema";
 import { todayISO } from "@/lib/format";
 import { fmB, T } from "@/lib/book";
 import { requirePermission } from "@/lib/permissions";
@@ -21,18 +22,27 @@ export default async function OpeningPage({ searchParams }: PageProps<"/opening"
   // the full voucher form is one link away, for a company that started with money owed to it
   // or by it; the first morning gets the simple question
   const advanced = (await searchParams).full === "1";
-  const { accounts, parties, existing, currencies } = await withTenant(await tenantOf(s), async (tx) => {
-    const currencies = await tx<{ code: string; name: string }[]>`
-      select cc.currency_code as code, m.name
+  const { accounts, parties, existing, currencies, openingAccounts } = await withTenant(await tenantOf(s), async (tx) => {
+    const quoted = (await has0028(tx)) ? tx`cc.quote_inverse` : tx`false`;
+    const currencies = await tx<{ code: string; name: string; inverse: boolean }[]>`
+      select trim(cc.currency_code) as code, m.name, ${quoted} as inverse
         from ex.company_currency cc join ex.currency_master m on m.code = cc.currency_code
        where cc.is_active order by cc.currency_code`;
     const accounts = await tx<AccountOpt[]>`
       select id, code, name, currency_code, is_control, party_kind from ex.account where is_active order by sort_order, code`;
+    // what the simple form can take an opening for, beside the foreign currencies: the book
+    // currency's cash and bank, other assets, loans and other payables, capital accounts
+    const openingAccounts = await tx<{ code: string; name: string; group: string }[]>`
+      select code, name, account_group as "group" from ex.account
+       where is_active and code <> 'OB-EQUITY'
+         and ((account_group = 'CASH_BANK' and trim(currency_code) = ${company.baseCurrency})
+              or account_group in ('OTHER_ASSET', 'OTHER_LIABILITY', 'EQUITY'))
+       order by case account_group when 'CASH_BANK' then 1 when 'OTHER_ASSET' then 2 when 'OTHER_LIABILITY' then 3 else 4 end, sort_order, code`;
     const parties = await tx<PartyOpt[]>`select id, full_name, is_client, is_depositor from ex.party where is_active order by full_name`;
     const [existing] = await tx<{ id: string; voucher_no: string; total_inr: string; voucher_date: string }[]>`
       select id, voucher_no, total_inr::text, to_char(voucher_date, 'YYYY-MM-DD') as voucher_date
         from ex.voucher where voucher_type = 'OPENING' and status = 'POSTED' limit 1`;
-    return { accounts, parties, existing, currencies };
+    return { accounts, parties, existing, currencies, openingAccounts };
   });
 
   // what has been posted as an opening so far — the company's own voucher and every party's
@@ -59,21 +69,24 @@ export default async function OpeningPage({ searchParams }: PageProps<"/opening"
     return (
       <>
         <PageHeader
-          title="What did the company start with?"
+          title="Opening balance"
           crumbs={["Ledger", "Opening balance"]}
-          subtitle="The cash and currency in hand on the day the company starts on FX Desk. Posted once, then locked."
+          subtitle="What the company held, what it owed and its capital on the day it starts on FX Desk — as in your old books. Both sides must agree. Posted once, then locked."
         />
         <Card>
-          <SimpleOpeningForm currencies={currencies} baseCurrency={company.baseCurrency}
+          <SimpleOpeningForm currencies={currencies.filter((c) => c.code !== company.baseCurrency)} baseCurrency={company.baseCurrency}
+            accounts={openingAccounts}
             primaryCurrency={company.primaryCurrency} today={company.booksStartDate ?? todayISO()}
-            parties={sheet && sheet.vouchers > 0 ? { dr: sheet.totalDr, cr: sheet.totalCr } : null} />
+            parties={sheet && sheet.vouchers > 0 ? { dr: sheet.assets, cr: sheet.liabilities } : null} />
         </Card>
         {sheet && sheet.vouchers > 0 && <OpeningBalanceSheetCard sheet={sheet} />}
         <p className="text-xs text-slate-500">
           <Icon name="fa-circle-info" className="mr-1" />
           Clients or depositors who owed, or were owed, something on the first day? Enter them one by one under{" "}
-          <Link href="/parties/opening" className="text-sky-700 underline">Party opening balances</Link> — they can be added
-          before or after this. Whoever keeps the books can also use the{" "}
+          <Link href="/parties/opening" className="text-sky-700 underline">Party opening balances</Link> — before or after this;
+          what is posted there is counted above. A loan, a capital account of a partner, furniture or a deposit you have given?{" "}
+          <Link href="/accounts" className="text-sky-700 underline">Add the account</Link> under Chart of accounts and it appears here.
+          Whoever keeps the books can also use the{" "}
           <Link href="/opening?full=1" className="text-sky-700 underline">full opening voucher</Link> instead.
         </p>
       </>
@@ -90,8 +103,8 @@ export default async function OpeningPage({ searchParams }: PageProps<"/opening"
       />
       <Note icon="fa-lightbulb">
         {T("Debit what you hold — cash and bank in each currency (with the rate it cost you), and rupees clients already owe you. ")}
-        Credit what you owe — depositors, currency still to be delivered to clients. The difference goes to <b>Opening Balance Equity</b>,
-        which is the company&apos;s own capital.
+        Credit what you owe — depositors, loans, currency still to be delivered to clients — and the <b>Capital Account</b>,
+        the company&apos;s own capital, for the rest. Debits and credits must be equal.
       </Note>
       <Card>
         <VoucherForm accounts={accounts} parties={parties} baseCurrency={company.baseCurrency} today={company.booksStartDate ?? todayISO()}

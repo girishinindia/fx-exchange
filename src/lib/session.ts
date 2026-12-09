@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import { setBook } from "@/lib/book";
 import { withTenant } from "@/lib/db";
+import { has0028 } from "@/lib/schema";
 import { env } from "@/lib/env";
 import { keys, redis, TTL } from "@/lib/redis";
 import type { TenantContext } from "@/lib/db";
@@ -115,15 +116,24 @@ export type FirstRunStage = (typeof FIRST_RUN)[number];
  * and gets all three gates.
  */
 /** The currency a company's books are kept in. One look-up per page render, however many ask. */
-const bookCurrencyOf = cache(async (companyId: number, userId: number): Promise<string> => {
-  const rows = await withTenant({ companyId, userId, context: "web" }, (tx) =>
-    tx<{ c: string }[]>`select trim(base_currency_code) as c from ex.company`);
-  return rows[0]?.c ?? "INR";
+const bookCurrencyOf = cache(async (companyId: number, userId: number): Promise<{ code: string; inverse: string[] }> => {
+  const rows = await withTenant({ companyId, userId, context: "web" }, async (tx) => {
+    const quoted = (await has0028(tx))
+      ? tx`coalesce((select array_agg(trim(cc.currency_code)) from ex.company_currency cc where cc.quote_inverse), '{}')`
+      : tx`'{}'::text[]`;
+    return tx<{ c: string; inv: string[] }[]>`select trim(base_currency_code) as c, ${quoted} as inv from ex.company`;
+  });
+  return { code: rows[0]?.c ?? "INR", inverse: rows[0]?.inv ?? [] };
 });
 
-/** From here on, fmB() and T() write money in this company's book currency (lib/book.ts). */
+/**
+ * From here on, fmB() and T() write money in this company's book currency, and qt() quotes
+ * each currency the way this company quotes it (lib/book.ts).
+ */
 export async function primeBook(s: Session): Promise<void> {
-  setBook(s.preview ? "INR" : await bookCurrencyOf(s.companyId, s.userId));
+  if (s.preview) { setBook("INR"); return; }
+  const b = await bookCurrencyOf(s.companyId, s.userId);
+  setBook(b.code, b.inverse);
 }
 
 export async function requireSession(opts: { stage?: FirstRunStage } = {}): Promise<Session> {

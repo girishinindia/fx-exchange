@@ -3,6 +3,7 @@ import { z } from "zod";
 import { RuleError, optText } from "@/lib/action";
 import { backupTables, countRows, SCHEMA_VERSION, writeBackup } from "@/lib/backup";
 import { withTenant } from "@/lib/db";
+import { has0028 } from "@/lib/schema";
 import { assertPermission } from "@/lib/permissions";
 import { tenantOf, type Session } from "@/lib/session";
 
@@ -60,15 +61,16 @@ export async function listRoles(s: Session): Promise<{ roles: RoleRow[]; permiss
 
 export type CurrencyRow = {
   id: string; currency_code: string; name: string; symbol: string | null; decimal_places: number;
-  is_base: boolean; is_primary: boolean; is_active: boolean; display_order: number; in_use: boolean;
+  is_base: boolean; is_primary: boolean; is_active: boolean; display_order: number; quote_inverse: boolean; in_use: boolean;
 };
 
 export async function listCurrencies(s: Session): Promise<{ currencies: CurrencyRow[]; available: { code: string; name: string }[] }> {
   await assertPermission("currency.manage", s);
   return withTenant(await tenantOf(s), async (tx) => {
+    const quoted = (await has0028(tx)) ? tx`cc.quote_inverse` : tx`false`;
     const currencies = await tx<CurrencyRow[]>`
       select cc.id, cc.currency_code, m.name, m.symbol, m.decimal_places, cc.is_base,
-             (cc.currency_code = co.primary_currency_code) as is_primary, cc.is_active, cc.display_order,
+             (cc.currency_code = co.primary_currency_code) as is_primary, cc.is_active, cc.display_order, ${quoted} as quote_inverse,
              exists (select 1 from ex.voucher_line l where trim(l.currency_code) = cc.currency_code) as in_use
         from ex.company_currency cc
         join ex.currency_master m on m.code = cc.currency_code
@@ -123,6 +125,33 @@ export async function updateCurrency(s: Session, input: z.infer<typeof UpdateCur
     if (c.is_primary && !d.active) throw new RuleError("Every deposit comes in in this currency — it cannot be switched off.");
     await tx`update ex.company_currency set display_order = ${d.order}, is_active = ${d.active} where id = ${d.id}`;
     return { code: c.currency_code };
+  });
+}
+
+export const CurrencyQuote = z.object({
+  id: z.coerce.number().int().positive(),
+  inverse: z.boolean(),
+});
+
+/**
+ * Which way round a currency's rate is quoted on this desk (0028).
+ *
+ * Nothing in the books moves: a rate is always stored as "book currency per 1 unit". This only
+ * decides what the rate boxes ask for and show — "83.20 INR per 1 USD" or, for a currency worth
+ * far less than the book currency, "101.20 INR per 1 USD" with the books in dollars. It can be
+ * changed at any time, in either direction, because no stored figure depends on it.
+ */
+export async function setCurrencyQuote(s: Session, input: z.infer<typeof CurrencyQuote>): Promise<{ code: string; inverse: boolean }> {
+  await assertPermission("currency.manage", s);
+  const d = CurrencyQuote.parse(input);
+  return withTenant(await tenantOf(s), async (tx) => {
+    const [c] = await tx<{ currency_code: string; is_base: boolean }[]>`
+      select trim(currency_code) as currency_code, is_base from ex.company_currency where id = ${d.id}`;
+    if (!c) throw new RuleError("Currency not found.");
+    if (c.is_base) throw new RuleError("The books are kept in this currency — it has no rate to quote.");
+    if (!(await has0028(tx))) throw new RuleError("The database has not been updated for this yet (migration 0028). Nothing was changed.");
+    await tx`update ex.company_currency set quote_inverse = ${d.inverse} where id = ${d.id}`;
+    return { code: c.currency_code, inverse: d.inverse };
   });
 }
 

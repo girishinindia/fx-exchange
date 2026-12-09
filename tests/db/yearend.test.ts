@@ -211,7 +211,7 @@ describe.skipIf(!ADMIN)("corrections and the year end", () => {
       const out = await call(tx, "fn_revalue_currency", { date: "2027-03-31", rates: [{ currency: "EUR", rate: "99" }] });
       r.gain = out.gain_inr;
       r.lines = await tx`
-        select a.code, l.inr_amount::text as inr, l.dc, l.manual_rate::text as rate
+        select a.code, l.inr_amount::text as inr, l.dc, round(l.manual_rate, 6)::text as rate
           from ex.voucher_line l join ex.account a on a.id = l.account_id
          where l.voucher_id = ${out.id as string} order by l.line_no`;
       [r.tb] = await tx`select coalesce(sum(debit_inr),0)::text as dr, coalesce(sum(credit_inr),0)::text as cr from ex.v_trial_balance`;

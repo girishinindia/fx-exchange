@@ -5,13 +5,15 @@ import { postDealAction } from "@/app/actions/deals";
 import { useFormAction } from "@/components/useFormAction";
 import { Field, Icon, Note, SelectField } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
-import { useBook } from "@/components/book";
-import { formatQty, formatRate } from "@/lib/money";
+import { useBook, useQuotes } from "@/components/book";
+import { formatQty } from "@/lib/money";
 
 export type ClientOpt = { id: string; full_name: string; party_code: string; receivable_inr: string };
 export type DepositOpt = {
-  deposit_id: string; voucher_no: string; deposit_date: string;
+  deposit_id: string; voucher_no: string | null; deposit_date: string | null;
   depositor_name: string; manual_rate: string; fx_unallocated: string;
+  /** the company's own stock (its opening balance), not a depositor's lot */
+  own?: boolean;
 };
 
 const n = (v: string) => (v && !Number.isNaN(Number(v)) ? Number(v) : 0);
@@ -24,7 +26,7 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
  * the margin, and it is on screen before anything is posted.
  */
 export function DealForm({
-  clients, deposits, currencies, primaryCurrency, baseCurrency, today,
+  clients, deposits, currencies, primaryCurrency, today,
 }: {
   clients: ClientOpt[];
   deposits: DepositOpt[];
@@ -34,6 +36,7 @@ export function DealForm({
   today: string;
 }) {
   const B = useBook();
+  const Q = useQuotes();   // rates are typed and shown as the desk quotes them; the stored rate is posted
   const [state, onSubmit, pending] = useFormAction<ActionState>(postDealAction, {});
   const [clientId, setClientId] = useState("");
   const [fxCurrency, setFxCurrency] = useState(currencies[0] ?? "");
@@ -45,7 +48,7 @@ export function DealForm({
 
   const available = useMemo(() => deposits.reduce((a, d) => a + Number(d.fx_unallocated), 0), [deposits]);
   const src = n(srcAmount);
-  const billed = r2(n(fxAmount) * n(billRate));
+  const billed = r2(n(fxAmount) * Q.rateNum(billRate, fxCurrency));
 
   // what the deal will take from each deposit: oldest first when automatic, otherwise as typed
   const plan = useMemo(() => {
@@ -116,8 +119,9 @@ export function DealForm({
             options={currencies.map((c) => ({ value: c, label: c }))} />
           <Field label="Amount" name="fxAmount" required inputMode="decimal" placeholder="9200.00"
             value={fxAmount} onChange={(e) => setFxAmount(e.target.value)} />
-          <Field label={`Rate — 1 ${fxCurrency || "unit"} in ${baseCurrency}`} name="fxToInrRate" required inputMode="decimal" placeholder="95.00"
+          <Field label={fxCurrency ? `Rate — ${Q.label(fxCurrency)}` : "Rate"} required inputMode="decimal" placeholder="95.00"
             value={billRate} onChange={(e) => setBillRate(e.target.value)} hint="Agreed with this client, for this deal" />
+          <input type="hidden" name="fxToInrRate" value={Q.toRate(billRate, fxCurrency)} />
           <div className="rounded-lg border border-sky-100 bg-sky-50/70 px-3 py-2">
             <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Client is billed</div>
             <div className="mt-0.5 text-xl font-semibold tabular-nums text-sky-800">{B.fm(billed)}</div>
@@ -144,7 +148,7 @@ export function DealForm({
           <div className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
             <div className="text-xs font-medium uppercase tracking-wide text-slate-500">It cost us</div>
             <div className="mt-0.5 text-xl font-semibold tabular-nums text-slate-800">{B.fm(cost)}</div>
-            <div className="text-xs text-slate-500">{allocated > 0 ? `average ${formatRate(cost / allocated)} per ${primaryCurrency}` : "allocate to see the rate"}</div>
+            <div className="text-xs text-slate-500">{allocated > 0 ? `average ${Q.show(cost / allocated, primaryCurrency, { avg: true })} — ${Q.label(primaryCurrency)}` : "allocate to see the rate"}</div>
           </div>
           <div className={`rounded-lg border px-3 py-2 ${margin < 0 ? "border-rose-200 bg-rose-50" : "border-emerald-200 bg-emerald-50"}`}>
             <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{margin < 0 ? "Loss on this deal" : "Margin on this deal"}</div>
@@ -171,9 +175,9 @@ export function DealForm({
                 const tooMuch = take > Number(d.fx_unallocated) + 0.00005;
                 return (
                   <tr key={d.deposit_id} className={`border-t border-sky-50 ${take > 0 ? "bg-sky-50/40" : ""}`}>
-                    <td className="px-3 py-1.5">{d.voucher_no}<span className="ml-2 text-xs text-slate-400">{d.deposit_date}</span></td>
+                    <td className="px-3 py-1.5">{d.voucher_no ?? "Own stock"}<span className="ml-2 text-xs text-slate-400">{d.deposit_date ?? "opening balance"}</span></td>
                     <td className="px-3 py-1.5 text-slate-600">{d.depositor_name}</td>
-                    <td className="px-3 py-1.5 text-right tabular-nums text-slate-600">{formatRate(d.manual_rate)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums text-slate-600">{Q.show(d.manual_rate, primaryCurrency, { avg: true })}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{formatQty(d.fx_unallocated)}</td>
                     <td className="px-3 py-1.5 text-right w-36">
                       {auto ? (
@@ -225,7 +229,7 @@ export function DealForm({
           {allocated < src ? ` ${formatQty(r4(src - allocated))} more to allocate.` : ` Reduce the allocation by ${formatQty(r4(allocated - src))}.`}
         </Note>
       )}
-      {over && <Note tone="rose" icon="fa-circle-exclamation">Deposit {over.d.voucher_no} has only {formatQty(over.d.fx_unallocated)} {primaryCurrency} left.</Note>}
+      {over && <Note tone="rose" icon="fa-circle-exclamation">{over.d.voucher_no ? `Deposit ${over.d.voucher_no}` : "The company's own stock"} has only {formatQty(over.d.fx_unallocated)} {primaryCurrency} left.</Note>}
       {margin < 0 && ready && (
         <Note tone="amber" icon="fa-arrow-trend-down">
           This deal sells below cost — {B.fm(Math.abs(margin))} will be posted as an exchange loss. It is recorded, not blocked.

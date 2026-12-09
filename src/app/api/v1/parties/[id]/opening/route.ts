@@ -24,7 +24,7 @@ export const GET = withApi(async (_req, s, ctx) => {
  * rate. A foreign DR is currency the party owes us, cleared by their next deposit in it; a foreign
  * CR with handOver is currency from a deal still to be handed over. The older named fields
  * { owesUsInr?, paidAheadInr?, handOver?, depositorOwed? } are still accepted.
- * One journal against Opening Balance Equity, dated `asOn`. Refused (422) when the party
+ * One journal against the Capital Account, dated `asOn`. Refused (422) when the party
  * already has one, has entries before `asOn`, or a currency has no typed rate.
  */
 export const POST = withApi(async (req, s, ctx) => {

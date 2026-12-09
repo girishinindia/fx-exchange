@@ -38,7 +38,7 @@ export default async function CaPackPage({ searchParams }: PageProps<"/reports/c
   ]);
   const balanced = tb?.result?.totals?.debit === tb?.result?.totals?.credit;
   const profit = pl?.result?.totals?.amount ?? "0.00";
-  const sheetOk = (bs?.result?.note ?? "").startsWith("What the company holds");
+  const sheetOk = !!bs?.result?.totals && bs.result.totals.liabilityAmount === bs.result.totals.assetAmount;
   const sel = "mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm";
   const canExport = perms.has("export.data");
 
@@ -72,8 +72,8 @@ export default async function CaPackPage({ searchParams }: PageProps<"/reports/c
         <Check ok={Number(profit) >= 0} label={Number(profit) < 0 ? "Loss for the period" : "Profit for the period"}
           value={fmB(Math.abs(Number(profit)), { decimals: 0 })} sub="earned minus spent" neutral />
         <Check ok={sheetOk} label="Balance sheet"
-          value={sheetOk ? "Square" : "Out of balance"}
-          sub={sheetOk ? "holdings equal what is owed plus own funds" : "check the latest vouchers"} />
+          value={sheetOk ? "Tallied" : "Not tallied"}
+          sub={sheetOk ? "liabilities and capital equal assets" : "check the latest vouchers"} />
       </div>
 
       {!balanced && (

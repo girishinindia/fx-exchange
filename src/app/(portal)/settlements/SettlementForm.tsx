@@ -5,8 +5,8 @@ import { postSettlementAction } from "@/app/actions/deposits";
 import { useFormAction } from "@/components/useFormAction";
 import { Field, Icon, Note, SelectField } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
-import { useBook } from "@/components/book";
-import { formatQty, formatRate } from "@/lib/money";
+import { useBook, useQuotes } from "@/components/book";
+import { formatQty } from "@/lib/money";
 import type { DepositorOpt } from "../deposits/DepositForm";
 
 const n = (v: string) => (v && !Number.isNaN(Number(v)) ? Number(v) : 0);
@@ -31,6 +31,7 @@ export function SettlementForm({
   baseCurrency: string; today: string; rupeesInHand: string; preselect?: string;
 }) {
   const B = useBook();
+  const Q = useQuotes();   // rates are typed and shown as the desk quotes them; the stored rate is posted
   const [state, onSubmit, pending] = useFormAction<ActionState>(postSettlementAction, {});
   const [depositorId, setDepositorId] = useState(preselect ?? "");
   const [amount, setAmount] = useState("");
@@ -45,7 +46,7 @@ export function SettlementForm({
   const carriedAt = owedFx > 0 ? owedInr / owedFx : 0;
 
   const payingFx = n(amount);
-  const agreed = inRupees ? 1 : n(rate);
+  const agreed = inRupees ? 1 : Q.rateNum(rate, currency);
   const payingInr = Math.round(payingFx * agreed * 100) / 100;
   const releasing = Math.round(payingFx * carriedAt * 100) / 100;
   const moved = Math.round((releasing - payingInr) * 100) / 100;
@@ -84,7 +85,7 @@ export function SettlementForm({
           <div>
             <div className="text-xs uppercase tracking-wide text-slate-500">We owe</div>
             <div className="text-lg font-semibold tabular-nums text-slate-800">{formatQty(owedFx)} {currency}</div>
-            {!inRupees && <div className="text-xs text-slate-500">carried at {formatRate(carriedAt)}</div>}
+            {!inRupees && <div className="text-xs text-slate-500">carried at {Q.show(carriedAt, currency, { avg: true })}</div>}
           </div>
           <div>
             <div className="text-xs uppercase tracking-wide text-slate-500">Settling now</div>
@@ -112,9 +113,12 @@ export function SettlementForm({
         {inRupees ? (
           <input type="hidden" name="rate" value="1" />
         ) : (
-          <Field label={`Rate agreed today — 1 ${currency}`} name="rate" required inputMode="decimal" placeholder="0.00"
-            value={rate} onChange={(e) => setRate(e.target.value)}
-            hint={carriedAt > 0 ? `Carried at ${formatRate(carriedAt)}. Nothing is taken from the deposit — type what you agreed.` : undefined} />
+          <>
+            <Field label={`Rate agreed today — ${Q.label(currency)}`} required inputMode="decimal" placeholder="0.00"
+              value={rate} onChange={(e) => setRate(e.target.value)}
+              hint={carriedAt > 0 ? `Carried at ${Q.show(carriedAt, currency, { avg: true })}. Nothing is taken from the deposit — type what you agreed.` : undefined} />
+            <input type="hidden" name="rate" value={Q.toRate(rate, currency)} />
+          </>
         )}
         <SelectField label="Paid from" name="accountCode"
           options={cashAccounts.map((a) => ({ value: a.code, label: `${a.name} — ${B.fm(a.balance_inr, { decimals: 0 })}` }))}

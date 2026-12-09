@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Icon, cn } from "@/components/ui";
-import { fmB, T, bk } from "@/lib/book";
+import { fmB, T, bk, qt } from "@/lib/book";
 import { formatQty } from "@/lib/money";
 import type { DayCell, DayColumn, DaySheet } from "@/server/services/day";
 import { CloseStrip } from "./CloseStrip";
@@ -37,7 +37,7 @@ export function DayGrid({ d, canRevalue }: { d: DaySheet; canRevalue: boolean })
             <th className="px-2 py-2 text-left">Party</th>
             <th className="px-2 py-2 text-left">Line</th>
             {cols.map((c) => <th key={c.code} className="px-2 py-2 text-right whitespace-nowrap">{head(c)}</th>)}
-            <th className="px-2 py-2 text-right">{T("Rate ₹")}</th>
+            <th className="px-2 py-2 text-right">Rate</th>
             <th className="px-2 py-2 text-left">Remark</th>
           </tr>
         </thead>
@@ -61,7 +61,7 @@ export function DayGrid({ d, canRevalue }: { d: DaySheet; canRevalue: boolean })
               {cols.map((c) => { const n = num(c, r.cells[c.code]); return (
                 <td key={c.code} className={cn("px-2 py-1.5 text-right", n > 0 && "font-semibold text-emerald-700", n < 0 && "font-semibold text-rose-700", n === 0 && "text-slate-300")}>{show(c, n, { signed: true })}</td>
               ); })}
-              <td className="px-2 py-1.5 text-right text-slate-700">{r.rate ? Number(r.rate).toFixed(2) : ""}</td>
+              <td className="px-2 py-1.5 text-right text-slate-700">{r.rate && r.currency ? qt().show(r.rate, r.currency, { avg: r.line === "Paid" }) : r.rate ? Number(r.rate).toFixed(2) : ""}</td>
               <td className="max-w-[26rem] px-2 py-1.5 text-xs text-slate-600">
                 {r.remark.replace(/ · [A-Z]+\/\d+$/, "")} · <Link href={`/vouchers/${r.voucherId}`} className="font-mono text-sky-700 hover:underline">{r.voucherNo.split("/").slice(-2).join("/")}</Link>
               </td>

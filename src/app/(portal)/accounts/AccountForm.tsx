@@ -25,13 +25,16 @@ export function AccountForm({ currencies, account }: { currencies: string[]; acc
               { value: "CASH_BANK", label: "Cash / bank (holds one currency)" },
               { value: "EXPENSE", label: "Expense head" },
               { value: "INCOME", label: "Income head" },
+              { value: "EQUITY", label: "Capital (owner's or partner's capital)" },
+              { value: "OTHER_LIABILITY", label: "Loan / other payable" },
+              { value: "OTHER_ASSET", label: "Other asset (furniture, deposit given…)" },
             ]} />
           {group === "CASH_BANK" ? (
             <SelectField label="Currency" name="currency" required options={currencies.map((c) => ({ value: c, label: c }))} />
           ) : (
             <input type="hidden" name="currency" value="" />
           )}
-          <input type="hidden" name="accountType" value={group === "CASH_BANK" ? "ASSET" : group === "INCOME" ? "INCOME" : "EXPENSE"} />
+          <input type="hidden" name="accountType" value={{ CASH_BANK: "ASSET", OTHER_ASSET: "ASSET", OTHER_LIABILITY: "LIABILITY", EQUITY: "EQUITY", INCOME: "INCOME" }[group] ?? "EXPENSE"} />
         </div>
       )}
       <Field label="Account name" name="name" required defaultValue={account?.name} placeholder={group === "CASH_BANK" ? "HDFC current account — USD" : "Courier charges"} />

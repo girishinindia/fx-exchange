@@ -1,7 +1,20 @@
 import "server-only";
 import type { Tx } from "@/lib/db";
-import { fmB, T } from "@/lib/book";
+import { fmB, qt, T } from "@/lib/book";
+import { rateToQuote } from "@/lib/money";
 import type { Permission } from "@/lib/permissions";
+
+/**
+ * A stored rate ("book currency per 1 unit") as this company quotes that currency, to six
+ * decimals for a rate cell. For a currency quoted the other way round (0028) the report shows
+ * what the desk says and typed — 101.20 — not 0.009881.
+ */
+function qRate(rate: number | string | null | undefined, currency: string | null | undefined, derived = false): string | null {
+  if (rate === null || rate === undefined || rate === "" || !Number.isFinite(Number(rate))) return null;
+  const inv = qt().inv(currency);
+  // `derived` — worked out as value ÷ units, not typed: four decimals are all it can honestly carry
+  return rateToQuote(String(rate), inv, inv && derived ? 4 : 6).toFixed(6);
+}
 
 /**
  * Report engine: every report returns columns + rows + totals, so the same definition
@@ -104,7 +117,7 @@ function movementBetween(tx: Tx, from: string, to: string) {
      order by a.sort_order, a.code`;
 }
 
-type AccountBalance = { code: string; name: string; account_type: string; account_group: string; balance_inr: string };
+type AccountBalance = { id: string; code: string; name: string; account_type: string; account_group: string; balance_inr: string };
 type AccountMovement = { code: string; name: string; account_type: string; account_group: string; movement_inr: string };
 
 /** Exact rupee arithmetic on strings — paise in, paise out, no floats anywhere. */
@@ -269,52 +282,98 @@ export const REPORTS: Record<string, ReportDef> = {
 
   balancesheet: {
     title: "Balance sheet",
-    description: "What the company holds and what it owes on one date, with the profit that ties the two together.",
+    description: "Liabilities and capital against assets on one date — the two sides must be equal.",
     icon: "fa-scale-balanced",
     group: "Accounts",
     params: ["period"],
     async run(tx, p) {
       const rows = (await balancesUpTo(tx, p.to)) as unknown as AccountBalance[];
+      // The usual two-sided form: liabilities and capital on the left, assets on the right, and
+      // the two totals equal. One row holds one line of each side, so the same table prints, and
+      // goes to Excel and the CA's pack, without a layout of its own.
       const columns: Col[] = [
-        { key: "section", label: "", type: "text" },
-        { key: "code", label: "Code", type: "text" },
-        { key: "name", label: "Account", type: "text" },
-        { key: "amount", label: T("Amount (₹)"), type: "money" },
+        { key: "liability", label: "Liabilities & capital", type: "text" },
+        { key: "liabilityAmount", label: T("Amount (₹)"), type: "money" },
+        { key: "asset", label: "Assets", type: "text" },
+        { key: "assetAmount", label: T("Amount (₹)"), type: "money" },
       ];
       const of = (type: string) => rows.filter((r) => r.account_type === type && paise(r.balance_inr) !== 0);
       const assets = of("ASSET");
       const liabilities = of("LIABILITY");
       const equity = of("EQUITY");
 
-      const totalAssets = assets.reduce((a, r) => a + paise(r.balance_inr), 0);
-      const totalLiabilities = liabilities.reduce((a, r) => a - paise(r.balance_inr), 0);
-      const totalEquity = equity.reduce((a, r) => a - paise(r.balance_inr), 0);
+      // An account kept per party nets what parties owe us against what we owe them — a client's
+      // advance hides inside Client Receivable as a minus. A balance sheet shows each on its own
+      // side: debit balances are assets, credit balances are liabilities. So those accounts are
+      // split by party (and currency) here; the trial balance keeps the net figure.
+      const split = await tx<{ id: string; dr: string; cr: string }[]>`
+        select x.account_id::text as id,
+               coalesce(sum(x.bal) filter (where x.bal > 0), 0)::text  as dr,
+               coalesce(-sum(x.bal) filter (where x.bal < 0), 0)::text as cr
+          from (select l.account_id, l.party_id, l.currency_code,
+                       sum(case when l.dc = 'D' then l.inr_amount else -l.inr_amount end) as bal
+                  from ex.voucher_line l
+                  join ex.voucher v on v.id = l.voucher_id
+                 where v.voucher_date <= ${p.to}::date and l.party_id is not null
+                 group by l.account_id, l.party_id, l.currency_code) x
+         group by x.account_id`;
+      const byParty = new Map(split.map((r) => [String(r.id), { dr: paise(r.dr), cr: paise(r.cr) }]));
+      /** the debit and the credit standing on one account: by party where it is kept by party, else its net */
+      const sides = (r: AccountBalance): { dr: number; cr: number } => {
+        const net = paise(r.balance_inr);
+        const sp = byParty.get(String(r.id));
+        if (sp && sp.dr - sp.cr === net) return sp;                 // every line carries its party
+        return net >= 0 ? { dr: net, cr: 0 } : { dr: 0, cr: -net };
+      };
+      const other = (r: AccountBalance, side: "dr" | "cr") =>
+        r.account_group === "RECEIVABLE" ? `${r.name} — advances received`
+          : r.account_group === "PAYABLE" || r.account_group === "CURRENCY_PAYABLE" ? `${r.name} — due back to us`
+            : `${r.name} — ${side === "cr" ? "credit" : "debit"} balance`;
+
       // everything earned and spent since the books opened, which is the company's own money too
       const retained = rows
         .filter((r) => r.account_type === "INCOME" || r.account_type === "EXPENSE")
         .reduce((a, r) => a - paise(r.balance_inr), 0);
 
-      const out: Row[] = [];
-      const section = (label: string, list: AccountBalance[], sign: 1 | -1, total: number) => {
-        out.push({ section: label, code: null, name: null, amount: null });
-        for (const r of list) out.push({ section: "", code: r.code, name: r.name, amount: rupees(sign * paise(r.balance_inr)) });
-        out.push({ section: "", code: null, name: `Total ${label.toLowerCase()}`, amount: rupees(total) });
-      };
-      section("Holdings", assets, 1, totalAssets);
-      section("Owed to others", liabilities, -1, totalLiabilities);
-      out.push({ section: "The company's own", code: null, name: null, amount: null });
-      for (const r of equity) out.push({ section: "", code: r.code, name: r.name, amount: rupees(-paise(r.balance_inr)) });
-      out.push({ section: "", code: null, name: retained < 0 ? "Losses so far" : "Profit so far", amount: rupees(retained) });
-      out.push({ section: "", code: null, name: "Total the company's own", amount: rupees(totalEquity + retained) });
+      type Side = { name: string; paise: number | null; head?: boolean };
+      const left: Side[] = [{ name: "Capital", paise: null, head: true }];
+      for (const r of equity) left.push({ name: r.name, paise: -paise(r.balance_inr) });
+      // a profit adds to the capital side; a loss is carried on the assets side, as accountants show it
+      if (retained >= 0) left.push({ name: "Profit & loss a/c — profit so far", paise: retained });
+      left.push({ name: "Liabilities", paise: null, head: true });
+      const right: Side[] = [];
+      for (const r of liabilities) {
+        const b = sides(r);
+        if (b.cr) left.push({ name: r.name, paise: b.cr });
+        if (b.dr) right.push({ name: other(r, "dr"), paise: b.dr });
+      }
+      const assetRows: Side[] = [];
+      for (const r of assets) {
+        const b = sides(r);
+        if (b.dr) assetRows.push({ name: r.name, paise: b.dr });
+        if (b.cr) left.push({ name: other(r, "cr"), paise: b.cr });
+      }
+      right.unshift(...assetRows);                                   // assets in chart order, then what is due back
+      if (left[left.length - 1].head) left.push({ name: "— none", paise: null });
+      if (retained < 0) right.push({ name: "Profit & loss a/c — loss so far", paise: -retained });
 
-      const right = totalLiabilities + totalEquity + retained;
-      const balanced = totalAssets === right;
+      const out: Row[] = [];
+      for (let i = 0; i < Math.max(left.length, right.length); i++) {
+        const l = left[i], r = right[i];
+        out.push({
+          liability: l ? (l.head ? l.name.toUpperCase() : l.name) : null, liabilityAmount: l?.paise == null ? null : rupees(l.paise),
+          asset: r?.name ?? null, assetAmount: r?.paise == null ? null : rupees(r.paise),
+        });
+      }
+      const leftTotal = left.reduce((a, x) => a + (x.paise ?? 0), 0);
+      const rightTotal = right.reduce((a, x) => a + (x.paise ?? 0), 0);
+      const balanced = leftTotal === rightTotal;
       return {
         columns, rows: out,
-        totals: { section: "Holdings − what is owed", code: null, name: null, amount: rupees(totalAssets - totalLiabilities) },
+        totals: { liability: "Total", liabilityAmount: rupees(leftTotal), asset: "Total", assetAmount: rupees(rightTotal) },
         note: balanced
-          ? T(`What the company holds (${fmB(rupees(totalAssets))}) equals what it owes plus what is its own (${fmB(rupees(right))}). The books are square.`)
-          : T(`OUT OF BALANCE: holdings ${fmB(rupees(totalAssets))} against ${fmB(rupees(right))}. Check the latest vouchers.`),
+          ? T(`Tallied — liabilities and capital ${fmB(rupees(leftTotal))} equal assets ${fmB(rupees(rightTotal))}.`)
+          : T(`NOT TALLIED: liabilities and capital ${fmB(rupees(leftTotal))} against assets ${fmB(rupees(rightTotal))}. Check the latest vouchers.`),
       };
     },
   },
@@ -341,7 +400,7 @@ export const REPORTS: Record<string, ReportDef> = {
           account: r.name,
           held: Number(r.balance_fx).toFixed(2),
           value: Number(r.balance_inr).toFixed(2),
-          rate: Number(r.balance_fx) ? (Number(r.balance_inr) / Number(r.balance_fx)).toFixed(6) : null,
+          rate: Number(r.balance_fx) ? qRate(Number(r.balance_inr) / Number(r.balance_fx), r.currency_code, true) : null,
         }));
       return { columns, rows: out, totals: sumRows(out, columns, "Total"), chart: { label: "currency", value: "value", title: "Value held by currency" } };
     },
@@ -560,7 +619,7 @@ export const REPORTS: Record<string, ReportDef> = {
             voucher: l.voucher_no, date: l.date, track,
             what: l.narration || WHAT[l.voucher_type] || l.voucher_type,
             currency: l.currency_code, amount: Number(l.fx_amount).toFixed(2),
-            rate: Number(l.manual_rate).toFixed(6),
+            rate: qRate(l.manual_rate, l.currency_code),
             up: up ? up.toFixed(2) : "0.00", down: down ? down.toFixed(2) : "0.00",
             balance: (acc / 100).toFixed(2),
           });
@@ -854,7 +913,7 @@ export const REPORTS: Record<string, ReportDef> = {
       ];
       const out: Row[] = rows.map((r) => ({
         date: r.deposit_date, voucher: r.voucher_no, depositor: r.depositor_name, currency: r.currency_code,
-        amount: Number(r.fx_amount).toFixed(4), rate: Number(r.manual_rate).toFixed(6),
+        amount: Number(r.fx_amount).toFixed(4), rate: qRate(r.manual_rate, r.currency_code),
         value: Number(r.inr_amount).toFixed(2), unspent: Number(r.fx_unallocated).toFixed(2),
         via: r.via === "BANK" ? "Bank" : r.via === "CASH" ? "Cash" : null, reference: r.reference_no,
       }));
@@ -873,11 +932,11 @@ export const REPORTS: Record<string, ReportDef> = {
       const rows = await tx<{
         voucher_no: string; deal_date: string; client_name: string; fx_currency: string; fx_amount: string;
         fx_to_inr_rate: string; billed_inr: string; src_amount: string; average_cost_rate: string | null;
-        src_cost_inr: string; margin_inr: string; margin_pct: string | null;
+        src_cost_inr: string; margin_inr: string; margin_pct: string | null; src_currency: string;
       }[]>`
         select voucher_no, to_char(deal_date, 'YYYY-MM-DD') as deal_date, client_name,
                trim(fx_currency) as fx_currency, fx_amount, fx_to_inr_rate, billed_inr,
-               src_amount, average_cost_rate, src_cost_inr, margin_inr, margin_pct
+               src_amount, average_cost_rate, src_cost_inr, margin_inr, margin_pct, trim(src_currency) as src_currency
           from ex.v_deal_status
          where deal_date between ${p.from}::date and ${p.to}::date
            and (${p.cur}::text is null or trim(fx_currency) = ${p.cur})
@@ -899,9 +958,9 @@ export const REPORTS: Record<string, ReportDef> = {
       ];
       const out: Row[] = rows.map((r) => ({
         voucher: r.voucher_no, date: r.deal_date, client: r.client_name, currency: r.fx_currency,
-        given: Number(r.fx_amount).toFixed(4), rate: Number(r.fx_to_inr_rate).toFixed(6),
+        given: Number(r.fx_amount).toFixed(4), rate: qRate(r.fx_to_inr_rate, r.fx_currency),
         billed: Number(r.billed_inr).toFixed(2), spent: Number(r.src_amount).toFixed(2),
-        costrate: r.average_cost_rate ? Number(r.average_cost_rate).toFixed(6) : null,
+        costrate: r.average_cost_rate ? qRate(r.average_cost_rate, r.src_currency, true) : null,
         cost: Number(r.src_cost_inr).toFixed(2), margin: Number(r.margin_inr).toFixed(2),
         pct: r.margin_pct ? Number(r.margin_pct).toFixed(2) : null,
       }));
@@ -953,7 +1012,7 @@ export const REPORTS: Record<string, ReportDef> = {
       ];
       const out: Row[] = rows.map((r) => ({
         voucher: r.voucher_no, date: r.voucher_date, client: r.full_name, currency: r.currency_code,
-        amount: Number(r.fx_amount).toFixed(4), rate: Number(r.manual_rate).toFixed(6),
+        amount: Number(r.fx_amount).toFixed(4), rate: qRate(r.manual_rate, r.currency_code),
         value: Number(r.inr_amount).toFixed(2), via: r.via === "BANK" ? "Bank" : r.via === "CASH" ? "Cash" : null, reference: r.reference_no,
       }));
       return { columns, rows: out, totals: sumRows(out, columns, "Total") };
@@ -1043,7 +1102,7 @@ export const REPORTS: Record<string, ReportDef> = {
         return {
           date: r.voucher_date, voucher: r.voucher_no, depositor: r.full_name, currency: r.currency,
           settled: fx ? fx.toFixed(2) : null,
-          rate: fx ? (paid / fx).toFixed(6) : null,
+          rate: fx ? qRate(paid / fx, r.currency, true) : null,
           amount: paid.toFixed(2), released: released.toFixed(2), gain: (released - paid).toFixed(2),
           reference: r.reference_no, narration: r.narration,
         };
@@ -1122,7 +1181,7 @@ export const REPORTS: Record<string, ReportDef> = {
       ];
       const out: Row[] = rows.map((r) => ({
         no: r.voucher_no, date: r.voucher_date, account: r.account, party: r.party, currency: r.currency_code,
-        fx: r.fx_amount, rate: r.manual_rate, debit: r.debit, credit: r.credit,
+        fx: r.fx_amount, rate: qRate(r.manual_rate, r.currency_code), debit: r.debit, credit: r.credit,
       }));
       return { columns, rows: out, totals: sumRows(out, columns, "Total") };
     },

@@ -3,8 +3,8 @@ import Link from "next/link";
 import { Badge, Card, Icon, LinkButton, Note, PageHeader } from "@/components/ui";
 import { getCompanyInfo } from "@/lib/company";
 import { fmtDate, fyStartISO, todayISO } from "@/lib/format";
-import { fmB, T, bk } from "@/lib/book";
-import { formatQty, formatRate } from "@/lib/money";
+import { fmB, T, bk, qt } from "@/lib/book";
+import { formatQty } from "@/lib/money";
 import { getPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { depositorSummary, listDeposits } from "@/server/services/deposits";
@@ -81,7 +81,7 @@ export default async function DepositsPage({ searchParams }: PageProps<"/deposit
                   <td className="px-3 py-2 text-slate-600">{fmtDate(d.deposit_date)}</td>
                   <td className="px-3 py-2"><Link href={`/parties/${d.depositor_id}`} className="text-slate-700 hover:underline">{d.depositor_name}</Link></td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatQty(d.fx_amount)} {d.currency_code.trim()}</td>
-                  <td className="px-3 py-2 text-right tabular-nums text-slate-600">{formatRate(d.manual_rate)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-slate-600">{qt().show(d.manual_rate, d.currency_code.trim())}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmB(d.inr_amount)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">
                     {Number(d.fx_unallocated) === 0
@@ -131,7 +131,7 @@ export default async function DepositsPage({ searchParams }: PageProps<"/deposit
                     <td className="px-3 py-2"><Link href={`/parties/${d.party_id}`} className="text-slate-700 hover:underline">{d.full_name}</Link>
                       <span className="ml-2 text-xs text-slate-400">{d.party_code}</span></td>
                     <td className="px-3 py-2 text-right tabular-nums">{formatQty(d.currency_brought_in)} {company.primaryCurrency}</td>
-                    <td className="px-3 py-2 text-right tabular-nums text-slate-600">{d.average_rate ? formatRate(d.average_rate) : "—"}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-slate-600">{d.average_rate ? qt().show(d.average_rate, company.primaryCurrency, { avg: true }) : "—"}</td>
                     <td className="px-3 py-2 text-right tabular-nums text-slate-600">{fmB(d.total_settled)}</td>
                     <td className="px-3 py-2 text-right tabular-nums font-medium">{fmB(d.outstanding_inr)}</td>
                     <td className="px-3 py-2 text-right">

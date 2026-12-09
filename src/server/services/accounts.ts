@@ -17,7 +17,8 @@ export type AccountInput = {
   code?: string;
   name: string;
   accountType: "ASSET" | "LIABILITY" | "EQUITY" | "INCOME" | "EXPENSE";
-  accountGroup: "CASH_BANK" | "EXPENSE" | "INCOME";
+  /** what an Administrator may add: a drawer or bank, an expense or income head, a capital account, a loan, another asset */
+  accountGroup: "CASH_BANK" | "EXPENSE" | "INCOME" | "EQUITY" | "OTHER_LIABILITY" | "OTHER_ASSET";
   currency?: string | null;
   note?: string | null;
   isActive?: boolean;
@@ -60,10 +61,12 @@ export async function saveAccount(s: Session, d: AccountInput): Promise<{ id: st
     if (taken && !d.code) code = currency ? `${slug || "ACCT"}-${currency}`.slice(0, 30) : `${slug}-2`;
     const [still] = await tx`select 1 from ex.account where code = ${code}`;
     if (still) throw new Error(`An account with code ${code} already exists — give this one its own code`);
+    // the kind of account decides which side of the balance sheet it is on — never the form
+    const kind = { CASH_BANK: ["ASSET", 15], OTHER_ASSET: ["ASSET", 25], OTHER_LIABILITY: ["LIABILITY", 35], EQUITY: ["EQUITY", 41], INCOME: ["INCOME", 55], EXPENSE: ["EXPENSE", 70] }[d.accountGroup] as [string, number] | undefined;
+    if (!kind) throw new Error("Choose the kind of account");
     const [row] = await tx<{ id: string; code: string }[]>`
       insert into ex.account (code, name, account_type, account_group, currency_code, note, sort_order)
-      values (${code}, ${d.name}, ${d.accountType}, ${d.accountGroup}, ${currency}, ${d.note ?? null},
-              ${d.accountGroup === "CASH_BANK" ? 15 : 70})
+      values (${code}, ${d.name}, ${kind[0]}, ${d.accountGroup}, ${currency}, ${d.note ?? null}, ${kind[1]})
       returning id, code`;
     return { id: String(row.id), code: row.code };
   });

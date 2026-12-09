@@ -4,7 +4,7 @@ import { assertPermission, hasPermission, PermissionError } from "@/lib/permissi
 import { tenantOf, type Session } from "@/lib/session";
 import { postVoucher } from "./ledger";
 import { isPartyOpeningRef } from "@/server/party-opening-core";
-import { fmB, bk } from "@/lib/book";
+import { fmB, bk, qt } from "@/lib/book";
 
 /**
  * The day sheet — the client's whiteboard read off the ledger.
@@ -50,7 +50,6 @@ const qty = (n: number) => n.toFixed(4);
 const fmtQty = (n: number) => n.toLocaleString(bk().isINR ? "en-IN" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // an amount in the company's book currency — ₹4,00,000.00, or AED 400,000.00 (lib/book.ts)
 const fmtInr = (n: number) => fmB(n);
-const fmtRate = (n: number) => { const s = n.toFixed(6).replace(/0+$/, ""); const [a, b = ""] = s.split("."); return `${a}.${b.padEnd(2, "0")}`; };
 
 export async function daySheet(s: Session, date?: string): Promise<DaySheet> {
   await assertPermission("report.view", s);
@@ -157,7 +156,7 @@ export async function daySheet(s: Session, date?: string): Promise<DaySheet> {
         case "DEAL": {
           line = "Sell"; rate = v.deal_rate; currency = v.deal_cur;
           const own = v.deal_src === v.deal_cur;
-          remark = `${who} bought ${fmtQty(num(v.deal_fx))} ${v.deal_cur} @ ${fmtRate(num(v.deal_rate))}` +
+          remark = `${who} bought ${fmtQty(num(v.deal_fx))} ${v.deal_cur} @ ${qt().show(v.deal_rate, v.deal_cur ?? "")}` +
             (own ? "" : ` · used ${fmtQty(num(v.deal_src_amount))} ${v.deal_src}`) +
             ` · ${num(v.deal_margin) < 0 ? "loss" : "margin"} ${fmtInr(Math.abs(num(v.deal_margin)))}`;
           break;
@@ -167,7 +166,7 @@ export async function daySheet(s: Session, date?: string): Promise<DaySheet> {
           const changed = v.dep_recv_cur && v.dep_recv_cur !== v.dep_cur;
           remark = `bought ${fmtQty(num(changed ? v.dep_recv : v.dep_fx))} ${changed ? v.dep_recv_cur : v.dep_cur} from ${who}` +
             (changed ? ` → ${fmtQty(num(v.dep_fx))} ${v.dep_cur}` : "") +
-            ` @ ${fmtRate(num(v.dep_rate))} a ${v.dep_cur}` + (v.dep_kept ? " · kept as " + v.dep_cur : "") + byVia(v.via);
+            ` @ ${qt().show(v.dep_rate, v.dep_cur ?? "")} a ${v.dep_cur}` + (v.dep_kept ? " · kept as " + v.dep_cur : "") + byVia(v.via);
           break;
         }
         case "PAYOUT": {
@@ -189,7 +188,7 @@ export async function daySheet(s: Session, date?: string): Promise<DaySheet> {
           const paid = Math.abs(rupeeCells.reduce((a, c) => a + num(c.inr), 0));
           currency = dp?.currency ?? null;
           if (dp && dp.fx !== 0) rate = (paid / Math.abs(dp.fx)).toFixed(6);
-          remark = `paid ${who} ${fmtInr(paid)}` + (dp ? ` for ${fmtQty(Math.abs(dp.fx))} ${dp.currency}${rate ? ` @ ${fmtRate(num(rate))}` : ""}` : "") + (paidBy ? ` · ${paidBy}` : "");
+          remark = `paid ${who} ${fmtInr(paid)}` + (dp ? ` for ${fmtQty(Math.abs(dp.fx))} ${dp.currency}${rate ? ` @ ${qt().show(rate, dp.currency, { avg: true })}` : ""}` : "") + (paidBy ? ` · ${paidBy}` : "");
           break;
         }
         case "EXPENSE": {

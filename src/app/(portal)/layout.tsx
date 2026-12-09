@@ -1,3 +1,4 @@
+import { bookInverse } from "@/lib/book";
 import { BookProvider } from "@/components/book";
 import { ModeSwitch } from "@/components/layout/ModeSwitch";
 import { Shortcuts } from "@/components/layout/Shortcuts";
@@ -27,7 +28,7 @@ export default async function PortalLayout({ children }: LayoutProps<"/">) {
   // server components get it from requireSession() (lib/book.ts)
   if (mode === "simple") {
     return (
-      <BookProvider code={company.baseCurrency}>
+      <BookProvider code={company.baseCurrency} inverse={bookInverse()}>
       <div className="min-h-dvh bg-slate-50">
         <SimpleHeader companyName={company.name} userName={session.userName} isAdmin={session.userType === "ADMIN"}>
           {FULL_PORTAL && <ModeSwitch current="simple" onDark />}
@@ -41,7 +42,7 @@ export default async function PortalLayout({ children }: LayoutProps<"/">) {
   }
 
   return (
-    <BookProvider code={company.baseCurrency}>
+    <BookProvider code={company.baseCurrency} inverse={bookInverse()}>
     <div className="flex min-h-dvh">
       <Sidebar companyName={company.name} isAdmin={session.userType === "ADMIN"} />
       <div className="flex-1 min-w-0 flex flex-col">

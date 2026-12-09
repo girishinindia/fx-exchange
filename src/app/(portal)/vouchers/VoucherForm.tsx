@@ -6,7 +6,7 @@ import { useFormAction } from "@/components/useFormAction";
 import { Field, Icon, Note, SelectField } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
 import { VOUCHER_TYPES, type VoucherType } from "@/lib/ledger";
-import { useBook } from "@/components/book";
+import { useBook, useQuotes } from "@/components/book";
 
 export type AccountOpt = { id: string; code: string; name: string; currency_code: string | null; is_control: boolean; party_kind: string | null };
 export type PartyOpt = { id: string; full_name: string; is_client: boolean; is_depositor: boolean };
@@ -28,6 +28,7 @@ export function VoucherForm({
   fixedType?: VoucherType; title?: string;
 }) {
   const B = useBook();
+  const Q = useQuotes();   // rates are typed and shown as the desk quotes them; the stored rate is posted
   const [state, onSubmit, pending] = useFormAction<ActionState>(postVoucherAction, {});
   const [lines, setLines] = useState<Line[]>([blank(1), blank(2)]);
   const [type, setType] = useState<VoucherType>(fixedType ?? "JOURNAL");
@@ -58,7 +59,7 @@ export function VoucherForm({
   const inr = (l: Line) => {
     const acc = accountOf(l.account);
     const cur = l.currency || acc?.currency_code?.trim() || baseCurrency;
-    const rate = cur === baseCurrency ? 1 : n(l.rate);
+    const rate = cur === baseCurrency ? 1 : Q.rateNum(l.rate, cur);
     return Math.round(n(l.fx) * rate * 100) / 100;
   };
   const debit = lines.filter((l) => l.dc === "D").reduce((a, l) => a + inr(l), 0);
@@ -142,8 +143,10 @@ export function VoucherForm({
                   </td>
                   <td className="px-2 py-1.5 w-32"><input name={`line-${i}-fx`} value={l.fx} onChange={(e) => set(l.key, { fx: e.target.value })} inputMode="decimal" placeholder="0.00" className={`${cell} text-right`} /></td>
                   <td className="px-2 py-1.5 w-28">
-                    <input name={`line-${i}-rate`} value={cur === baseCurrency ? "1" : l.rate} onChange={(e) => set(l.key, { rate: e.target.value })}
+                    <input type="hidden" name={`line-${i}-rate`} value={cur === baseCurrency ? "1" : Q.toRate(l.rate, cur)} />
+                    <input value={cur === baseCurrency ? "1" : l.rate} onChange={(e) => set(l.key, { rate: e.target.value })} title={cur && cur !== baseCurrency ? Q.label(cur) : undefined}
                       inputMode="decimal" placeholder="0.00" readOnly={cur === baseCurrency} className={`${cell} text-right ${cur === baseCurrency ? "bg-slate-50 text-slate-400" : ""}`} />
+                    {cur && cur !== baseCurrency && Q.inv(cur) && <div className="text-[10px] text-slate-400 whitespace-nowrap">{Q.label(cur)}</div>}
                   </td>
                   <td className="px-2 py-1.5 w-32 text-right tabular-nums text-slate-600">{money(inr(l))}</td>
                   <td className="px-2 py-1.5 w-24">

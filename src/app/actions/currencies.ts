@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { checkbox, runAction, type ActionState } from "@/lib/action";
 import { assertPermission } from "@/lib/permissions";
-import { enableCurrency as enable, EnableCurrency, updateCurrency as update } from "@/server/services/admin";
+import { enableCurrency as enable, EnableCurrency, setCurrencyQuote as setQuote, updateCurrency as update } from "@/server/services/admin";
 
 /**
  * Thin form adapters over server/services/admin — the same code /api/v1/currencies runs, so the
@@ -38,5 +38,19 @@ export async function updateCurrency(_p: ActionState, fd: FormData): Promise<Act
     revalidatePath("/admin/currencies");
     revalidatePath("/accounts");
     return { ok: true, message: "Currency updated." };
+  });
+}
+
+const QuoteForm = z.object({ id: z.coerce.number().int().positive(), inverse: z.enum(["0", "1"]) });
+
+/** Which way round this currency's rate is typed and shown. Changes no figure in the books. */
+export async function setCurrencyQuote(_p: ActionState, fd: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await assertPermission("currency.manage");
+    const v = QuoteForm.safeParse(Object.fromEntries(fd));
+    if (!v.success) return { error: v.error.issues[0]?.message };
+    const { code } = await setQuote(s, { id: v.data.id, inverse: v.data.inverse === "1" });
+    revalidatePath("/", "layout");
+    return { ok: true, message: `${code} — the rate boxes now ask for it this way. Nothing in the books changed.` };
   });
 }

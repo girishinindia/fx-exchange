@@ -3,8 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Card, Icon, Kpi, LinkButton, Note, PageHeader } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
-import { fmB, T } from "@/lib/book";
-import { formatQty, formatRate } from "@/lib/money";
+import { fmB, qt, T } from "@/lib/book";
+import { formatQty } from "@/lib/money";
 import { requirePermission } from "@/lib/permissions";
 import { getDeal } from "@/server/services/deals";
 
@@ -31,10 +31,10 @@ export default async function DealPage({ params }: PageProps<"/deals/[id]">) {
       />
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Kpi label="Client gets" value={`${formatQty(d.fx_amount)} ${d.fx_currency}`} sub={`at ${formatRate(d.fx_to_inr_rate)} per ${d.fx_currency}`} icon="fa-arrow-right-from-bracket" tone="sky" />
+        <Kpi label="Client gets" value={`${formatQty(d.fx_amount)} ${d.fx_currency}`} sub={`at ${qt().show(d.fx_to_inr_rate, d.fx_currency.trim())} ${qt().label(d.fx_currency.trim())}`} icon="fa-arrow-right-from-bracket" tone="sky" />
         <Kpi label="Client is billed" value={fmB(d.billed_inr, { decimals: 0 })} sub={T("rupees owed to us")} icon="fa-file-invoice" tone="amber" />
         <Kpi label="It cost us" value={fmB(d.src_cost_inr, { decimals: 0 })}
-          sub={`${formatQty(d.src_amount)} ${d.src_currency}${d.average_cost_rate ? ` at ${formatRate(d.average_cost_rate)}` : ""}`} icon="fa-cart-shopping" tone="slate" />
+          sub={`${formatQty(d.src_amount)} ${d.src_currency}${d.average_cost_rate ? ` at ${qt().show(d.average_cost_rate, d.src_currency.trim(), { avg: true })}` : ""}`} icon="fa-cart-shopping" tone="slate" />
         <Kpi label={margin < 0 ? "Loss" : "Margin"} value={fmB(Math.abs(margin), { decimals: 0 })}
           sub={d.margin_pct ? `${Number(d.margin_pct).toFixed(2)}% of cost` : "billing − cost"} icon="fa-coins" tone={margin < 0 ? "rose" : "emerald"} />
       </div>
@@ -61,19 +61,19 @@ export default async function DealPage({ params }: PageProps<"/deals/[id]">) {
             </thead>
             <tbody>
               {funding.map((f) => (
-                <tr key={f.deposit_id} className="border-t border-sky-50">
-                  <td className="px-3 py-2 font-medium text-slate-700">{f.voucher_no}</td>
-                  <td className="px-3 py-2 text-slate-600">{fmtDate(f.deposit_date)}</td>
+                <tr key={f.deposit_id ?? "own"} className="border-t border-sky-50">
+                  <td className="px-3 py-2 font-medium text-slate-700">{f.voucher_no ?? "—"}</td>
+                  <td className="px-3 py-2 text-slate-600">{f.deposit_date ? fmtDate(f.deposit_date) : "opening balance"}</td>
                   <td className="px-3 py-2 text-slate-600">{f.depositor_name}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatQty(f.fx_allocated)} {d.src_currency}</td>
-                  <td className="px-3 py-2 text-right tabular-nums text-slate-600">{formatRate(f.manual_rate)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-slate-600">{qt().show(f.manual_rate, d.src_currency.trim(), { avg: true })}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmB(f.cost_inr)}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot className="border-t border-sky-100 bg-sky-50/70 font-semibold">
               <tr>
-                <td colSpan={3} className="px-3 py-2 text-right text-slate-600">{funding.length} deposit{funding.length === 1 ? "" : "s"}</td>
+                <td colSpan={3} className="px-3 py-2 text-right text-slate-600">{funding.length} slice{funding.length === 1 ? "" : "s"}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{formatQty(d.src_amount)} {d.src_currency}</td>
                 <td className="px-3 py-2" />
                 <td className="px-3 py-2 text-right tabular-nums">{fmB(d.src_cost_inr)}</td>

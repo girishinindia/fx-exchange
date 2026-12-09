@@ -17,7 +17,9 @@ export default async function NewDealPage() {
   if (s.preview) return <Note tone="amber">Needs a real login.</Note>;
   const company = await getCompanyInfo(s);
 
-  const deposits = await availableDeposits(s);
+  // this form spends the dealing currency: the depositors' lots of it, and the company's own
+  // stock of it. Lots kept in another currency are sold from Entry → Sell.
+  const deposits = (await availableDeposits(s)).filter((d) => d.currency_code.trim() === company.primaryCurrency);
   const { clients, currencies } = await withTenant(await tenantOf(s), async (tx) => {
     const clients = await tx<ClientOpt[]>`
       select p.id, p.full_name, p.party_code,

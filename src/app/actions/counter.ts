@@ -16,10 +16,12 @@ const Sale = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date"),
   fxCurrency: z.string().trim().regex(/^[A-Za-z]{3}$/, "Choose the currency").transform((v) => v.toUpperCase()),
   fxAmount: decimalStr("Amount", 4),
-  fxToInrRate: decimalStr("Rate", 6),
+  fxToInrRate: decimalStr("Rate", 12),
   /** the currency it is funded from; the server's rule applies when blank */
   srcCurrency: z.string().trim().optional(),
   srcAmount: z.string().trim().optional(),
+  /** "0" = depositors' lots before the company's own stock; anything else = own stock first */
+  ownFirst: z.string().trim().optional(),
   referenceNo: optText(60),
   narration: optText(300),
   rateJustification: optText(300),
@@ -32,7 +34,7 @@ const Purchase = z.object({
   currency: z.string().trim().regex(/^[A-Za-z]{3}$/, "Choose the currency").transform((v) => v.toUpperCase()),
   fxAmount: decimalStr("Amount", 4),
   toPrimaryRate: z.string().trim().optional(),
-  rate: decimalStr("Rate", 6),
+  rate: decimalStr("Rate", 12),
   payRate: z.string().trim().optional(),
   referenceNo: optText(60),
   narration: optText(300),
@@ -63,7 +65,7 @@ const Transfer = z.object({
 const refresh = () => { for (const p of ["/entry", "/home", "/money", "/dashboard", "/deals", "/deposits", "/payouts", "/receipts", "/settlements", "/vouchers", "/reports/day-close"]) revalidatePath(p); };
 const on = (fd: FormData, k: string) => fd.get(k) === "on";
 const str = (fd: FormData, k: string) => { const v = fd.get(k); return typeof v === "string" && v.trim() ? v.trim() : null; };
-const rateRe = /^\d{1,9}(\.\d{1,6})?$/;
+const rateRe = /^\d{1,9}(\.\d{1,12})?$/;
 
 /** The counter's Sell: a deal, and — ticked — the hand-over and the receipt with it, all or nothing. */
 export async function postSaleAction(_p: ActionState, fd: FormData): Promise<ActionState> {
@@ -77,7 +79,7 @@ export async function postSaleAction(_p: ActionState, fd: FormData): Promise<Act
     if (!ownStock && !/^\d{1,12}(\.\d{1,4})?$/.test(d.srcAmount ?? "")) return { error: `Type how much ${srcCurrency} this sale uses.`, fieldErrors: { srcAmount: "Amount needed" } };
     const posted = await postSale(s, {
       deal: { clientId: d.clientId, date: d.date, fxCurrency: d.fxCurrency, fxAmount: d.fxAmount, fxToInrRate: d.fxToInrRate,
-        srcCurrency, srcAmount: ownStock ? null : d.srcAmount,
+        srcCurrency, srcAmount: ownStock ? null : d.srcAmount, ownFirst: d.ownFirst !== "0",
         referenceNo: d.referenceNo, narration: d.narration, rateJustification: d.rateJustification, clientRef: d.clientRef },
       handOver: on(fd, "handOver") ? { accountCode: str(fd, "handOverAccount"), via: viaOf(fd.get("via")) } : null,
       collect: on(fd, "collect") ? { accountCode: str(fd, "paidBy") ?? str(fd, "collectAccount"), referenceNo: str(fd, "payReferenceNo") } : null,

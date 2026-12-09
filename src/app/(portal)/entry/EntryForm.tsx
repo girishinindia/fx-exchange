@@ -9,11 +9,12 @@ import {
 import { useFormAction } from "@/components/useFormAction";
 import { Icon, Note, cn } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
-import { useBook } from "@/components/book";
-import { formatQty, formatRate } from "@/lib/money";
+import { useBook, useQuotes } from "@/components/book";
+import { formatQty } from "@/lib/money";
 
 export type PartyOpt = { id: string; full_name: string; party_code: string; phone: string | null; is_client: boolean; is_depositor: boolean; receivable_inr: string; owed_fx: string; owed_inr: string; walk_in?: boolean };
-export type DepositOpt = { deposit_id: string; voucher_no: string; depositor_name: string; manual_rate: string; fx_unallocated: string; currency_code: string };
+/** One parcel a sale can draw on: a depositor's lot, or (own) the company's own stock of that currency — its opening balance. */
+export type DepositOpt = { deposit_id: string; voucher_no: string | null; depositor_name: string; manual_rate: string; fx_unallocated: string; currency_code: string; own?: boolean };
 export type CashOpt = { code: string; name: string; currency_code: string };
 export type ExpenseOpt = { code: string; name: string };
 /** one open promise: a client still to be given a currency, or a depositor still to be paid for one */
@@ -301,6 +302,7 @@ export function EntryForm(p: Props) {
 
 function BuyLine(p: Shared) {
   const B = useBook();
+  const Q = useQuotes();
   const [state, onSubmit, pending] = useFormAction<ActionState>(postPurchaseAction, {});
   useSaved(state, p);
   const rupee = p.cash.filter((c) => c.currency_code.trim() === p.base);
@@ -326,12 +328,14 @@ function BuyLine(p: Shared) {
   const amt = num(amount);
   const held = changing ? amt * num(toPrimary) : amt;          // what the desk ends up holding
   const heldCur = changing ? p.primary : currency;
-  const rt = byTotal ? (held ? num(total) / held : 0) : num(rate);
-  const rateStr = byTotal ? (rt ? String(Math.round(rt * 1e6) / 1e6) : "") : rate;
+  // `rate` is the quote as the desk says it; `rt` and `rateStr` are the stored rate it stands
+  // for (book currency per 1 unit) — the same figure the server posts, so the preview agrees
+  const rt = byTotal ? (held ? num(total) / held : 0) : Q.rateNum(rate, heldCur);
+  const rateStr = byTotal ? Q.fromNumber(rt) : Q.toRate(rate, heldCur);
   const worth = r2(held * rt);
   const from = party?.walk_in && pay === "later" ? cashCode : pay;   // a walk-in always settles now
   const paidNow = from !== "later";
-  const payRt = otherRate ? num(payRate) : rt;
+  const payRt = otherRate ? Q.rateNum(payRate, heldCur) : rt;
 
   return (
     <form onSubmit={onSubmit} className="space-y-3">
@@ -350,7 +354,7 @@ function BuyLine(p: Shared) {
         {byTotal
           ? <label className="block"><Label>{B.txt("Worth ₹ — total")}</Label>
               <input inputMode="decimal" value={total} onChange={(e) => setTotal(e.target.value)} placeholder="8600" required className={cn(rateCls, numCls)} /></label>
-          : <label className="block"><Label tone="amber">{B.txt("₹ per 1 ")}{heldCur}</Label>
+          : <label className="block"><Label tone="amber">{Q.label(heldCur)}</Label>
               <input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="today's rate" required className={cn(rateCls, numCls)} /></label>}
       </div>
       <input type="hidden" name="depositorId" value={partyId} />
@@ -371,11 +375,11 @@ function BuyLine(p: Shared) {
         <Via label={`${currency} received in`} />
       </div>
       <input type="hidden" name="payNow" value={paidNow ? "on" : ""} />
-      {paidNow && <input type="hidden" name="payRate" value={otherRate ? payRate : rateStr} />}
+      {paidNow && <input type="hidden" name="payRate" value={otherRate ? Q.toRate(payRate, heldCur) : rateStr} />}
       {paidNow && (
         <div className="grid gap-3 sm:grid-cols-[1.3fr_1fr_1fr]">
           <Money label={B.txt("₹ paid from")} name="paidBy" refName="payReferenceNo" rupee={rupee} value={from} onChange={setPay} />
-          {otherRate && <label className="block"><Label tone="amber">{B.txt("Rate paid — ₹ per 1 ")}{heldCur}</Label>
+          {otherRate && <label className="block"><Label tone="amber">Rate paid — {Q.label(heldCur)}</Label>
             <input inputMode="decimal" value={payRate} onChange={(e) => setPayRate(e.target.value)} placeholder="rate paid today" required autoFocus className={cn(rateCls, numCls)} /></label>}
         </div>
       )}
@@ -393,7 +397,7 @@ function BuyLine(p: Shared) {
       <Footer pending={pending} disabled={!partyId} button="Add the purchase" tone="bg-emerald-600 hover:bg-emerald-700">
         <div className="text-sm text-slate-700">
           {worth > 0
-            ? <>{changing && <>{formatQty(held)} {p.primary} · </>}Worth <b>{B.fm(worth)}</b>{byTotal && rt > 0 && <> · {B.pre}{formatRate(rt)} per {heldCur}</>}</>
+            ? <>{changing && <>{formatQty(held)} {p.primary} · </>}Worth <b>{B.fm(worth)}</b>{byTotal && rt > 0 && <> · {Q.show(rt, heldCur)} {Q.label(heldCur)}</>}</>
             : <span className="text-slate-500">Type units and {byTotal ? "the total" : "the rate"}{B.txt(" — the rupee value shows here.")}</span>}
           <button type="button" onClick={() => { setByTotal((b) => !b); setTotal(""); setRate(""); }} className="ml-3 text-xs text-sky-700 hover:underline">
             {byTotal ? "type the rate instead" : "type the total instead"}</button>
@@ -410,6 +414,7 @@ function BuyLine(p: Shared) {
 
 function SellLine(p: Shared) {
   const B = useBook();
+  const Q = useQuotes();
   const [state, onSubmit, pending] = useFormAction<ActionState>(postSaleAction, {});
   useSaved(state, p);
   const rupee = p.cash.filter((c) => c.currency_code.trim() === p.base);
@@ -423,6 +428,7 @@ function SellLine(p: Shared) {
   const [byTotal, setByTotal] = useState(false);
   const [total, setTotal] = useState("");
   const [fundFrom, setFundFrom] = useState<"own" | "primary" | null>(null);
+  const [lotsFirst, setLotsFirst] = useState(false);          // depositors' lots before the company's own stock
   const [src, setSrc] = useState("");
   const cashCode = rupee[0]?.code ?? `CASH-${p.base}`;
   // the rupee account it comes into, or "later" = not paid yet. An account that may only book
@@ -433,8 +439,8 @@ function SellLine(p: Shared) {
   const [drawer, setDrawer] = useState("");
 
   const amt = num(amount);
-  const rt = byTotal ? (amt ? num(total) / amt : 0) : num(rate);
-  const rateStr = byTotal ? (rt ? String(Math.round(rt * 1e6) / 1e6) : "") : rate;
+  const rt = byTotal ? (amt ? num(total) / amt : 0) : Q.rateNum(rate, currency);
+  const rateStr = byTotal ? Q.fromNumber(rt) : Q.toRate(rate, currency);
   const billed = r2(amt * rt);
 
   // funded from that currency's own stock when there is any (or it is the dealing currency),
@@ -445,15 +451,22 @@ function SellLine(p: Shared) {
   const own = fundFrom ? fundFrom === "own" : (currency === p.primary || ownStock > 0);
   const srcCurrency = own ? currency : p.primary;
   const srcQty = own ? amt : num(src);
+  // what pays for it: the company's own stock first (nothing is older than the opening balance),
+  // then depositors' lots oldest first — or the lots first, when the desk says so
+  const parcels = p.deposits.filter((d) => d.currency_code === srcCurrency);
+  const bothKinds = parcels.some((d) => d.own) && parcels.some((d) => !d.own);
+  const ordered = useMemo(() => (lotsFirst ? [...parcels.filter((d) => !d.own), ...parcels.filter((d) => d.own)] : parcels),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [p.deposits, srcCurrency, lotsFirst]);
   const fifo = useMemo(() => {
     let left = srcQty; const rows: Array<{ d: DepositOpt; take: number }> = []; let cost = 0;
-    for (const d of p.deposits.filter((d) => d.currency_code === srcCurrency)) {
+    for (const d of ordered) {
       if (left <= 0) break;
       const take = Math.min(left, Number(d.fx_unallocated));
       if (take > 0) { rows.push({ d, take }); cost += take * Number(d.manual_rate); left -= take; }
     }
     return { rows, cost: r2(cost), short: left > 0.00005 ? left : 0 };
-  }, [p.deposits, srcCurrency, srcQty]);
+  }, [ordered, srcQty]);
   const margin = billed && fifo.cost ? r2(billed - fifo.cost) : 0;
   const into = party?.walk_in && recv === "later" && p.canCreate ? cashCode : recv;   // a walk-in always pays now
   const receivedNow = into !== "later";
@@ -475,12 +488,13 @@ function SellLine(p: Shared) {
         {byTotal
           ? <label className="block"><Label>{B.txt("Client pays ₹ — total")}</Label>
               <input inputMode="decimal" value={total} onChange={(e) => setTotal(e.target.value)} placeholder="8800" required className={cn(rateCls, numCls)} /></label>
-          : <label className="block"><Label tone="amber">{B.txt("₹ per 1 ")}{currency}</Label>
+          : <label className="block"><Label tone="amber">{Q.label(currency)}</Label>
               <input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="today's rate" required className={cn(rateCls, numCls)} /></label>}
       </div>
       <input type="hidden" name="clientId" value={partyId} />
       <input type="hidden" name="fxToInrRate" value={rateStr} />
       <input type="hidden" name="srcCurrency" value={srcCurrency} />
+      <input type="hidden" name="ownFirst" value={lotsFirst ? "0" : "1"} />
 
       {(choice || !own) && (
         <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr]">
@@ -537,7 +551,8 @@ function SellLine(p: Shared) {
             {byTotal ? "type the rate instead" : "type the total instead"}</button>
           <RateReason />
           {billed > 0 && srcQty > 0 && fifo.short === 0 && fifo.rows.length > 0 && (
-            <span className="block text-xs text-slate-500">Oldest lot first — {fifo.rows.map((r) => `${formatQty(r.take)} from ${r.d.depositor_name} @ ${formatRate(r.d.manual_rate)}`).join(", ")}</span>)}
+            <span className="block text-xs text-slate-500">{fifo.rows[0].d.own ? "Company's own stock first" : "Oldest lot first"} — {fifo.rows.map((r) => `${formatQty(r.take)} from ${r.d.own ? "the company's own stock" : r.d.depositor_name} @ ${Q.show(r.d.manual_rate, srcCurrency, { avg: true })}`).join(", ")}
+              {bothKinds && <button type="button" onClick={() => setLotsFirst((v) => !v)} className="ml-2 text-sky-700 hover:underline">{lotsFirst ? "use the company's own stock first" : "use depositors' lots first"}</button>}</span>)}
         </div>
       </Footer>
     </form>
@@ -660,6 +675,7 @@ function HandOverLine(p: Shared) {
 
 function PayLine(p: Shared) {
   const B = useBook();
+  const Q = useQuotes();
   const [state, onSubmit, pending] = useFormAction<ActionState>(postPayDepositorAction, {});
   useSaved(state, p);
   const rupee = p.cash.filter((c) => c.currency_code.trim() === p.base);
@@ -675,7 +691,7 @@ function PayLine(p: Shared) {
   const owed = Number(row?.fx_due ?? 0);
   const carried = owed > 0 ? Number(row?.inr_value ?? 0) / owed : 0;
   const paying = num(amount);
-  const rt = inRupees ? 1 : num(rate);
+  const rt = inRupees ? 1 : Q.rateNum(rate, cur);
   const out = r2(paying * rt);
   const diff = r2(paying * carried - out);
 
@@ -694,8 +710,9 @@ function PayLine(p: Shared) {
           </div></label>
         {inRupees
           ? <input type="hidden" name="rate" value="1" />
-          : <label className="block"><Label tone="amber">{B.txt("₹ per 1 ")}{cur} — today</Label>
-              <input name="rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="today's rate" required className={cn(rateCls, numCls)} /></label>}
+          : <label className="block"><Label tone="amber">{Q.label(cur)} — today</Label>
+              <input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="today's rate" required className={cn(rateCls, numCls)} />
+              <input type="hidden" name="rate" value={Q.toRate(rate, cur)} /></label>}
       </div>
       <input type="hidden" name="depositorId" value={row?.party_id ?? ""} />
       <input type="hidden" name="currency" value={cur} />
@@ -706,7 +723,7 @@ function PayLine(p: Shared) {
       <Notes placeholder="part payment" />
 
       <Footer pending={pending} disabled={!row || paying <= 0 || paying > owed + 0.00005 || (!inRupees && rt <= 0)} button="Pay the depositor" tone="bg-indigo-600 hover:bg-indigo-700">
-        {row && <span className="text-sm text-slate-700">Owed <b>{formatQty(owed)} {cur}</b>{!inRupees && <> (booked at {B.pre}{carried.toFixed(2)})</>}
+        {row && <span className="text-sm text-slate-700">Owed <b>{formatQty(owed)} {cur}</b>{!inRupees && <> (booked at {Q.show(carried, cur, { avg: true })})</>}
           {out > 0 && <> → pay <b>{B.fm(out)}</b>{!inRupees && Math.abs(diff) > 0.5 && <> · <b className={diff < 0 ? "text-rose-700" : "text-emerald-700"}>{diff < 0 ? "loss" : "gain"} {B.fm(Math.abs(diff))}</b></>}
             {paying > owed + 0.00005 && <span className="ml-2 text-rose-700">more than is owed</span>}</>}</span>}
       </Footer>

@@ -3,8 +3,8 @@ import Link from "next/link";
 import { Card, Icon, LinkButton, Note, PageHeader } from "@/components/ui";
 import { getCompanyInfo } from "@/lib/company";
 import { fmtDate, fyStartISO, todayISO } from "@/lib/format";
-import { fmB, T } from "@/lib/book";
-import { formatQty, formatRate } from "@/lib/money";
+import { fmB, qt, T } from "@/lib/book";
+import { formatQty } from "@/lib/money";
 import { getPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { currencyDue, listDeals } from "@/server/services/deals";
@@ -81,7 +81,7 @@ export default async function DealsPage({ searchParams }: PageProps<"/deals">) {
                     <td className="px-3 py-2 text-slate-600">{fmtDate(d.deal_date)}</td>
                     <td className="px-3 py-2"><Link href={`/parties/${d.client_id}`} className="text-slate-700 hover:underline">{d.client_name}</Link></td>
                     <td className="px-3 py-2 text-right tabular-nums">{formatQty(d.fx_amount)} {d.fx_currency}</td>
-                    <td className="px-3 py-2 text-right tabular-nums text-slate-600">{formatRate(d.fx_to_inr_rate)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-slate-600">{qt().show(d.fx_to_inr_rate, d.fx_currency.trim())}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{fmB(d.billed_inr)}</td>
                     <td className="px-3 py-2 text-right tabular-nums text-slate-600">{fmB(d.src_cost_inr)}</td>
                     <td className={`px-3 py-2 text-right tabular-nums font-medium ${m < 0 ? "text-rose-700" : "text-emerald-700"}`}>{fmB(m)}</td>

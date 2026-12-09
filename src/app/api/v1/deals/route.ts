@@ -5,11 +5,16 @@ export const dynamic = "force-dynamic";
 
 /**
  * GET /api/v1/deals?from=&to=&clientId=&currency=&q=&limit=&offset=
- * With `funding=available`, returns the deposits a new deal can still draw on instead.
+ * With `funding=available`, returns the deposits a new deal can still draw on instead; add
+ * `own=1` to be given the company's own stock as well.
  */
 export const GET = withApi(async (req, s) => {
   if (qStr(req, "funding") === "available") {
-    return json({ available: await availableDeposits(s, qDate(req, "on")) });
+    // `own=1` adds the company's own stock of each currency (deposit_id "own", own: true), first
+    // in the list. It is asked for and not sent by default, because an app built before 0028
+    // reads every deposit_id as a number.
+    const all = await availableDeposits(s, qDate(req, "on"));
+    return json({ available: qStr(req, "own") === "1" ? all : all.filter((d) => !d.own) });
   }
   const { rows, total, totals } = await listDeals(s, {
     from: qDate(req, "from"),

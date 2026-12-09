@@ -1,12 +1,14 @@
 import "server-only";
 import { withTenant } from "@/lib/db";
+import { has0028 } from "@/lib/schema";
 import { assertPermission } from "@/lib/permissions";
 import { tenantOf, type Session } from "@/lib/session";
 
 /**
  * Deals — where the company earns.
- * A deal spends the primary currency that depositors brought in, at the rate each of those
- * deposits actually cost, and bills the client in rupees at the rate agreed with them.
+ * A deal spends currency the desk holds — the company's own stock (its opening balance) and
+ * what depositors brought in, each lot at what it is carried at — and bills the client in the
+ * book currency at the rate agreed with them.
  * `ex.fn_post_deal` does the allocation and the posting in one transaction, so a deal can
  * never take currency that is not there, and the margin is always billing minus real cost.
  */
@@ -20,7 +22,8 @@ export type DealRow = {
   funding_slices: number; status: string; reference_no: string | null; narration: string | null;
 };
 
-export type FundingSlice = { depositId: number; fxAllocated: string };
+/** One slice of what pays for a deal: a depositor's lot, or (own) the company's own stock. */
+export type FundingSlice = { depositId?: number | string | null; own?: boolean; fxAllocated: string };
 
 export type DealInput = {
   clientId: number;
@@ -33,6 +36,8 @@ export type DealInput = {
   /** how much of the funding currency it spends — the amount sold when funded from the same currency */
   srcAmount?: string | null;
   funding?: FundingSlice[];
+  /** with no funding given: the company's own stock first (the default), or depositors' lots first */
+  ownFirst?: boolean | null;
   referenceNo?: string | null;
   narration?: string | null;
   rateJustification?: string | null;
@@ -55,8 +60,11 @@ export async function postDeal(s: Session, d: DealInput): Promise<PostedDeal> {
     src_currency: d.srcCurrency ?? null,
     src_amount: d.srcAmount ?? null,
     funding: d.funding?.length
-      ? d.funding.map((f) => ({ deposit_id: f.depositId, fx_allocated: f.fxAllocated }))
+      ? d.funding.map((f) => (f.own || String(f.depositId ?? "").startsWith("own")
+          ? { own: true, fx_allocated: f.fxAllocated }
+          : { deposit_id: f.depositId, fx_allocated: f.fxAllocated }))
       : undefined,
+    own_first: d.ownFirst ?? true,
     reference_no: d.referenceNo ?? null,
     narration: d.narration ?? null,
     rate_justification: d.rateJustification ?? null,
@@ -115,7 +123,8 @@ export async function listDeals(
 }
 
 export type FundingRow = {
-  deposit_id: string; voucher_no: string; deposit_date: string; depositor_name: string;
+  /** null = the company's own stock */
+  deposit_id: string | null; voucher_no: string | null; deposit_date: string | null; depositor_name: string;
   fx_allocated: string; manual_rate: string; cost_inr: string;
 };
 
@@ -133,34 +142,58 @@ export async function getDeal(s: Session, id: number): Promise<{ deal: DealRow; 
     if (!deal) return null;
     const funding = await tx<FundingRow[]>`
       select f.deposit_id, s.voucher_no, to_char(s.deposit_date, 'YYYY-MM-DD') as deposit_date,
-             s.depositor_name, f.fx_allocated::text, f.manual_rate::text, f.cost_inr::text
+             coalesce(s.depositor_name, 'Company''s own stock') as depositor_name,
+             f.fx_allocated::text, f.manual_rate::text, f.cost_inr::text
         from ex.deal_funding f
-        join ex.v_deposit_status s on s.deposit_id = f.deposit_id
+        left join ex.v_deposit_status s on s.deposit_id = f.deposit_id
        where f.deal_id = ${id}
-       order by s.deposit_date, f.deposit_id`;
+       order by (f.deposit_id is not null), s.deposit_date, f.deposit_id`;
     return { deal, funding };
   });
 }
 
 export type AvailableDeposit = {
-  deposit_id: string; voucher_no: string; deposit_date: string; depositor_name: string;
-  manual_rate: string; fx_unallocated: string;
+  /** "own" = the company's own stock of that currency (0028), not a depositor's lot */
+  deposit_id: string; voucher_no: string | null; deposit_date: string | null; depositor_name: string;
+  /** what it is carried at — the rate it came in at, or the year-end rate once restated */
+  manual_rate: string; fx_unallocated: string; own: boolean;
   /** the currency this deposit is held in — the dealing currency, or the one kept (0023) */
   currency_code: string;
 };
 
-/** Deposits with currency still unspent, oldest first — what a new deal can draw on. */
+/**
+ * What a new deal can draw on: the company's own stock of each currency first (nothing is older
+ * than the opening balance), then deposits with currency still unspent, oldest first.
+ */
 export async function availableDeposits(s: Session, onDate?: string): Promise<AvailableDeposit[]> {
   await assertPermission("voucher.view", s);
-  return withTenant(await tenantOf(s), (tx) =>
-    tx<AvailableDeposit[]>`
-      select s.deposit_id, s.voucher_no, to_char(s.deposit_date, 'YYYY-MM-DD') as deposit_date,
-             s.depositor_name, d.manual_rate::text, s.fx_unallocated::text, trim(s.currency_code) as currency_code
-        from ex.v_deposit_status s
-        join ex.deposit d on d.id = s.deposit_id
-       where s.fx_unallocated > 0 and s.status = 'POSTED'
-         and (${onDate ?? null}::date is null or s.deposit_date <= ${onDate ?? null})
-       order by s.deposit_date, s.deposit_id`);
+  return withTenant(await tenantOf(s), async (tx) => {
+    // before 0028 there is no own stock to offer and a lot is costed at the rate it came in at
+    if (!(await has0028(tx))) {
+      return tx<AvailableDeposit[]>`
+        select s.deposit_id::text as deposit_id, s.voucher_no, to_char(s.deposit_date, 'YYYY-MM-DD') as deposit_date, s.depositor_name,
+               s.manual_rate::text as manual_rate, s.fx_unallocated::text as fx_unallocated, trim(s.currency_code) as currency_code, false as own
+          from ex.v_deposit_status s
+         where s.fx_unallocated > 0 and s.status = 'POSTED'
+           and (${onDate ?? null}::date is null or s.deposit_date <= ${onDate ?? null})
+         order by s.deposit_date, s.deposit_id`;
+    }
+    return tx<AvailableDeposit[]>`
+      select x.deposit_id, x.voucher_no, x.deposit_date, x.depositor_name, x.manual_rate, x.fx_unallocated, x.currency_code, x.own
+        from (
+          select 'own' as deposit_id, null::text as voucher_no, null::text as deposit_date, 'Company''s own stock' as depositor_name,
+                 round(o.inr / o.fx, 12)::text as manual_rate, o.fx::text as fx_unallocated, o.currency_code, true as own,
+                 null::date as d, 0::bigint as n
+            from ex.v_own_stock o where o.fx > 0 and o.inr > 0
+          union all
+          select s.deposit_id::text, s.voucher_no, to_char(s.deposit_date, 'YYYY-MM-DD'), s.depositor_name,
+                 s.carry_rate::text, s.fx_unallocated::text, trim(s.currency_code), false, s.deposit_date, s.deposit_id
+            from ex.v_deposit_status s
+           where s.fx_unallocated > 0 and s.status = 'POSTED'
+             and (${onDate ?? null}::date is null or s.deposit_date <= ${onDate ?? null})
+        ) x
+       order by x.own desc, x.d, x.n`;
+  });
 }
 
 export type ClientSummaryRow = {
