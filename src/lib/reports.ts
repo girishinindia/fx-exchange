@@ -53,9 +53,12 @@ export function bucketLabel(v: string | Date | null, group: ReportParams["group"
 /** Exact decimal totals (string arithmetic — no floats). */
 function sumRows(rows: Row[], cols: Col[], label: string): Row {
   const t: Row = {};
+  // Units of different currencies are never added together — 500 dollars and 500 dirhams are
+  // not 1,000 of anything. A units column is totalled only when every row is in one currency.
+  const mixed = new Set(rows.map((r) => r.currency).filter((v) => typeof v === "string" && v !== "")).size > 1;
   cols.forEach((c, i) => {
     if (i === 0) t[c.key] = label;
-    else if (c.total) {
+    else if (c.total && !(c.type === "qty" && mixed)) {
       const scale = c.type === "qty" ? 4 : c.type === "int" ? 0 : 2;
       let acc = BigInt(0);
       for (const r of rows) {
@@ -540,12 +543,18 @@ export const REPORTS: Record<string, ReportDef> = {
         }
       }
 
-      const over90 = out.reduce((a, r) => a + paise(String(r.b90 ?? 0)), 0);
+      // What clients owe us and what we owe depositors are opposite things: each is totalled on
+      // its own, and they are never added into one figure.
+      const seen = [...new Set(out.map((r) => String(r.track)))];
+      const sumOf = (track: string, key: string) => out.filter((r) => r.track === track).reduce((a, r) => a + paise(String(r[key] ?? 0)), 0);
+      const each = seen.map((track) => {
+        const old = sumOf(track, "b90");
+        return `${track}: ${fmB(rupees(sumOf(track, "total")))}${old > 0 ? ` — ${fmB(rupees(old))} of it for more than 90 days` : ", none of it older than 90 days"}.`;
+      });
       return {
-        columns, rows: out, totals: sumRows(out, columns, "Total"),
-        note: over90 > 0
-          ? T(`${fmB(rupees(over90))} has been outstanding for more than 90 days. Money received settles the oldest bill first, so these are genuinely old.`)
-          : "Nothing has been outstanding for more than 90 days.",
+        columns, rows: out, totals: seen.length === 1 ? sumRows(out, columns, "Total") : null,
+        note: out.length === 0 ? "Nothing is outstanding."
+          : T(`${each.join(" ")} Money received settles the oldest bill first, so an old figure is genuinely old.`),
       };
     },
   },

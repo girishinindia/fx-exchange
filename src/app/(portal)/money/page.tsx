@@ -63,7 +63,7 @@ export default async function MoneyPage() {
         <Card title="Whom we owe" icon="fa-hand-holding-dollar" padded={false} actions={<LinkButton href="/reports/partybalances" variant="ghost">All balances</LinkButton>}>
           <ul className="divide-y divide-sky-50">
             {weOweDep.map((b) => (
-              <li key={"d" + b.party_id} className="flex items-center justify-between px-4 py-2.5 text-sm">
+              <li key={`d${b.party_id}-${b.currency_code.trim()}`} className="flex items-center justify-between px-4 py-2.5 text-sm">
                 <span><Link href={`/parties/${b.party_id}`} className="font-semibold text-slate-800 hover:text-sky-700">{b.full_name}</Link> <span className="text-xs text-slate-500">depositor</span></span>
                 <span className="flex items-center gap-2"><span className="text-right tabular-nums"><b>{Number(b.balance_fx) ? `${formatQty(-Number(b.balance_fx))} ${b.currency_code.trim()}` : fmB(-Number(b.balance_inr), { decimals: 0 })}</b>{Number(b.balance_fx) ? <div className="text-xs text-slate-500">carried at {fmB(-Number(b.balance_inr), { decimals: 0 })}</div> : null}</span>
                   <Link href={`/entry?mode=pay&party=${b.party_id}`} className="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold text-sky-800 hover:bg-sky-200">Pay</Link></span>
