@@ -33,7 +33,7 @@ export default async function ReportsPage() {
               <div className="font-semibold text-slate-900 group-hover:text-sky-700">Pack for the CA</div>
               <p className="text-sm text-slate-600 mt-0.5">
                 The year&rsquo;s statements in the order an accountant reads them — trial balance, profit &amp; loss,
-                balance sheet, position, who owes what and how old it is, and the entries behind it.
+                balance sheet, the trial balance and the profit by currency, who owes what in each currency, and the entries behind it.
                 Print it or download one workbook with a sheet each.
               </p>
             </div>

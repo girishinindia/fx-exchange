@@ -17,7 +17,7 @@ export const BACKUP_FORMAT = "fx-desk-backup/1";
 export const BACKUP_TABLES = [
   "company", "company_currency", "role", "role_permission", "app_user", "user_role",
   "party", "account", "fy_period", "voucher_series",
-  "voucher", "voucher_line", "deposit", "deal", "deal_funding",
+  "voucher", "voucher_line", "deposit", "deal", "deal_funding", "trade",
   "login_history", "backup_log",
 ] as const;
 export const AUDIT_TABLE = "audit_log";

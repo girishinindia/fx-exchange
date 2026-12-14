@@ -8,8 +8,7 @@ import { useBook } from "@/components/book";
 /** The Simple portal's five words. `/parties` and `/reports` are the existing screens. */
 export const SIMPLE_TABS = [
   { href: "/entry", label: "Entry", icon: "fa-plus", tone: "entry" },
-  { href: "/home", label: "Home", icon: "fa-house", tone: "" },
-  { href: "/money", label: "Money", icon: "fa-wallet", tone: "" },
+  { href: "/books", label: "Books", icon: "fa-scale-balanced", tone: "" },
   { href: "/parties", label: "People", icon: "fa-users", tone: "" },
   { href: "/reports", label: "Reports", icon: "fa-chart-pie", tone: "" },
 ] as const;
@@ -21,7 +20,6 @@ export const SIMPLE_TABS = [
  */
 export const SIMPLE_SHORTCUTS = [
   { href: "/vouchers", label: "Vouchers", icon: "fa-receipt", title: "Every entry posted, newest first" },
-  { href: "/receipts", label: "Receipts", icon: "fa-hand-holding-dollar", title: "Rupees collected from clients" },
 ] as const;
 
 /**
@@ -36,7 +34,7 @@ export function SimpleHeader({ companyName, userName, isAdmin, children }: { com
   return (
     <header className="sticky top-0 z-20 bg-sky-600 text-white shadow">
       <div className="mx-auto flex h-14 max-w-7xl items-center gap-2 px-3 lg:px-6">
-        <Link href="/home" className="mr-3 hidden min-w-0 shrink items-center gap-2 sm:flex">
+        <Link href="/books" className="mr-3 hidden min-w-0 shrink items-center gap-2 sm:flex">
           <div className="grid h-8 w-8 place-items-center rounded-lg bg-white/15"><Icon name="fa-coins" /></div>
           <div className="hidden leading-tight xl:block"><div className="whitespace-nowrap text-sm font-bold">FX Desk</div><div className="max-w-[10rem] truncate text-[11px] text-white/80">{companyName}</div></div>
         </Link>
@@ -82,7 +80,7 @@ export function SimpleHeader({ companyName, userName, isAdmin, children }: { com
       <div className="border-b border-sky-100 bg-white">
         <form action="/search" role="search" data-no-save-key className="relative mx-auto max-w-7xl px-3 py-2 lg:px-6">
           <Icon name="fa-magnifying-glass" className="pointer-events-none absolute left-6 top-1/2 -translate-y-1/2 text-sm text-slate-400 lg:left-9" />
-          <input type="search" name="q" required minLength={2} maxLength={60} aria-label="Search" placeholder="Search voucher no., depositor, client, mobile…"
+          <input type="search" name="q" required minLength={2} maxLength={60} aria-label="Search" placeholder="Search voucher no., party, mobile…"
             className="w-full rounded-lg border border-sky-100 bg-sky-50/70 py-2 pl-9 pr-12 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-200" />
           <kbd className="pointer-events-none absolute right-6 top-1/2 hidden -translate-y-1/2 rounded-md border border-slate-300 border-b-[3px] bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold leading-none text-slate-500 sm:block lg:right-9">/</kbd>
         </form>

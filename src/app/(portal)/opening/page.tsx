@@ -11,7 +11,7 @@ import { tenantOf } from "@/lib/session";
 import { VoucherForm, type AccountOpt, type PartyOpt } from "../vouchers/VoucherForm";
 import { OpeningBalanceSheetCard } from "@/components/OpeningBalanceSheetCard";
 import { openingBalanceSheet } from "@/server/services/opening-sheet";
-import { SimpleOpeningForm } from "./SimpleOpeningForm";
+import { CurrencyOpeningForm } from "@/components/CurrencyOpeningForm";
 
 export const metadata: Metadata = { title: "Opening balance" };
 
@@ -22,7 +22,7 @@ export default async function OpeningPage({ searchParams }: PageProps<"/opening"
   // the full voucher form is one link away, for a company that started with money owed to it
   // or by it; the first morning gets the simple question
   const advanced = (await searchParams).full === "1";
-  const { accounts, parties, existing, currencies, openingAccounts } = await withTenant(await tenantOf(s), async (tx) => {
+  const { accounts, parties, existing, currencies } = await withTenant(await tenantOf(s), async (tx) => {
     const quoted = (await has0028(tx)) ? tx`cc.quote_inverse` : tx`false`;
     const currencies = await tx<{ code: string; name: string; inverse: boolean }[]>`
       select trim(cc.currency_code) as code, m.name, ${quoted} as inverse
@@ -57,8 +57,8 @@ export default async function OpeningPage({ searchParams }: PageProps<"/opening"
           It is posted once and never again — any later correction is a journal voucher.
         </Note>
         <Note icon="fa-user-clock">
-          What each client or depositor owed, or was owed, on the first day is entered per party, under{" "}
-          <Link href="/parties/opening" className="underline font-medium">Party opening balances</Link>.
+          What each party owed, or was owed, on the first day is entered on the party&rsquo;s own page, under{" "}
+          <Link href="/parties" className="underline font-medium">People</Link>.
         </Note>
         {sheet && <OpeningBalanceSheetCard sheet={sheet} />}
       </>
@@ -71,21 +71,18 @@ export default async function OpeningPage({ searchParams }: PageProps<"/opening"
         <PageHeader
           title="Opening balance"
           crumbs={["Ledger", "Opening balance"]}
-          subtitle="What the company held, what it owed and its capital on the day it starts on FX Desk — as in your old books. Both sides must agree. Posted once, then locked."
+          subtitle="What the company held in each currency, in Cash and in Bank, on the day it starts on FX Desk. Posted once, then locked."
         />
-        <Card>
-          <SimpleOpeningForm currencies={currencies.filter((c) => c.code !== company.baseCurrency)} baseCurrency={company.baseCurrency}
-            accounts={openingAccounts}
-            primaryCurrency={company.primaryCurrency} today={company.booksStartDate ?? todayISO()}
-            parties={sheet && sheet.vouchers > 0 ? { dr: sheet.assets, cr: sheet.liabilities } : null} />
+        <Card title="What the company held on the first day" icon="fa-flag-checkered">
+          <CurrencyOpeningForm mode="company" currencies={[company.baseCurrency, ...currencies.map((c) => c.code).filter((c) => c !== company.baseCurrency)]}
+            base={company.baseCurrency} today={company.booksStartDate ?? todayISO()} />
         </Card>
         {sheet && sheet.vouchers > 0 && <OpeningBalanceSheetCard sheet={sheet} />}
         <p className="text-xs text-slate-500">
           <Icon name="fa-circle-info" className="mr-1" />
-          Clients or depositors who owed, or were owed, something on the first day? Enter them one by one under{" "}
-          <Link href="/parties/opening" className="text-sky-700 underline">Party opening balances</Link> — before or after this;
-          what is posted there is counted above. A loan, a capital account of a partner, furniture or a deposit you have given?{" "}
-          <Link href="/accounts" className="text-sky-700 underline">Add the account</Link> under Chart of accounts and it appears here.
+          A party who owed, or was owed, something on the first day? Open the party under{" "}
+          <Link href="/parties" className="text-sky-700 underline">People</Link> and enter its opening balance there, currency by currency.
+          A currency missing from the list? Add it under <Link href="/admin/currencies" className="text-sky-700 underline">Currencies</Link> first.{" "}
           Whoever keeps the books can also use the{" "}
           <Link href="/opening?full=1" className="text-sky-700 underline">full opening voucher</Link> instead.
         </p>

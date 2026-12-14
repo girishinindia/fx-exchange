@@ -37,6 +37,8 @@ type Props = {
   depositorDue: DueOpt[];    // currency still owed to depositors, per depositor and currency
   base: string; primary: string; today: string;
   canSell: boolean; canCreate: boolean;
+  /** show only these lines (the multi-currency desk keeps Expense from this form and nothing else) */
+  only?: LineKind[];
 };
 
 type Shared = Props & { onSaved: (message: string) => void; onFailed: () => void };
@@ -262,8 +264,8 @@ export function EntryForm(p: Props) {
 
   return (
     <div className="space-y-4" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setFlash(null); setPreselect(undefined); setFresh((n) => n + 1); } }}>
-      <div className="grid gap-3 md:grid-cols-[2fr_3fr_2fr]">
-        {GROUPS.map((g) => (
+      <div className={cn("grid gap-3", p.only ? "max-w-xs" : "md:grid-cols-[2fr_3fr_2fr]")}>
+        {GROUPS.map((g) => ({ ...g, items: g.items.filter((t) => !p.only || p.only.includes(t.k)) })).filter((g) => g.items.length > 0).map((g) => (
           <div key={g.title}>
             <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{B.txt(g.title)}</div>
             <div className="flex overflow-hidden rounded-xl border border-slate-200 text-center text-sm font-bold">

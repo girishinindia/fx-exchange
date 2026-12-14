@@ -40,7 +40,7 @@ export default async function YearEndPage() {
       <PageHeader
         title="Year end"
         crumbs={["Administration"]}
-        subtitle={`The financial year runs 1 April to 31 March. Books in ${company.baseCurrency}, deals in ${company.primaryCurrency}.`}
+        subtitle={`The financial year runs 1 April to 31 March. Books in ${company.baseCurrency}.`}
         actions={perms.has("report.view") && <LinkButton href="/reports/ca-pack" icon="fa-folder-open" variant="ghost">Pack for the CA</LinkButton>}
       />
 

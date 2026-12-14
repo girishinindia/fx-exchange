@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Sign in" };
 /** Login: company code + email + password. No self sign-up — users are created by an Admin. */
 export default async function LoginPage() {
   const s = await getSession();
-  if (s && !s.preview) redirect(s.mustChangePassword ? "/change-password" : (await getUiMode()) === "simple" ? "/home" : "/dashboard");
+  if (s && !s.preview) redirect(s.mustChangePassword ? "/change-password" : (await getUiMode()) === "simple" ? "/books" : "/dashboard");
 
   return (
     <div className="min-h-dvh grid lg:grid-cols-2 bg-gradient-to-br from-sky-50 via-white to-sky-100">

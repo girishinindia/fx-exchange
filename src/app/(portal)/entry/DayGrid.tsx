@@ -8,7 +8,7 @@ import { CloseStrip } from "./CloseStrip";
 const LINE_TONE: Record<string, string> = {
   Sell: "bg-amber-50 text-amber-800", Buy: "bg-emerald-50 text-emerald-800", "Handed over": "bg-amber-50 text-amber-700",
   Received: "bg-emerald-50 text-emerald-700", Paid: "bg-sky-50 text-sky-800", Expense: "bg-violet-50 text-violet-800",
-  "Cash⇄Bank": "bg-sky-50 text-sky-700", Reversed: "bg-rose-50 text-rose-700", Restated: "bg-slate-100 text-slate-700",
+  "Cash⇄Bank": "bg-sky-50 text-sky-700", Reversed: "bg-rose-50 text-rose-700", Restated: "bg-slate-100 text-slate-700", Trade: "bg-emerald-50 text-emerald-700",
   Journal: "bg-slate-100 text-slate-700", Opening: "bg-slate-100 text-slate-700",
 };
 

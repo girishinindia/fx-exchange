@@ -76,7 +76,7 @@ export default async function CurrenciesPage() {
                   <td className="px-4 py-3 font-semibold">
                     <span className="inline-flex items-center gap-2"><span className="h-6 w-6 rounded-md bg-sky-100 text-sky-700 grid place-items-center text-[10px] font-bold">{r.currency_code.slice(0, 2)}</span>{r.currency_code}</span>
                     {r.is_base && <span className="ml-2"><Badge tone="sky">Books</Badge></span>}
-                    {r.is_primary && <span className="ml-2"><Badge tone="violet">Dealing</Badge></span>}
+
                   </td>
                   <td className="px-4 py-3">{r.name}</td>
                   <td className="px-4 py-3">{r.symbol}</td>
@@ -121,10 +121,8 @@ export default async function CurrenciesPage() {
       </Card>
       <Note tone="slate">
         <b>Books</b> is the currency the accounts are kept in and everything is valued against.
-        <b className="ml-2">Dealing</b> is the currency depositors bring in. Both were fixed when
-        the company was set up and neither can be changed or switched off — every other currency
-        here is one you deal out to clients, and the rate for that is agreed on the deal itself,
-        never set here.
+        Every other currency here has its own Cash and Bank balance, and its rate is typed on each
+        entry, never set here.
         <b className="ml-2">Rate quoted as</b> is only which way round the rate is typed — as how
         much one unit costs, or as how many units one {rows[0]?.book ?? "book currency"} buys. It never sets or remembers a rate.
       </Note>

@@ -37,7 +37,7 @@ export async function login(_prev: FormState, formData: FormData): Promise<FormS
   const res = await authenticate({ ...parsed.data, ip, userAgent, context: "web" });
   if (!res.ok) return { error: res.error };
   await createSession(res.data);
-  redirect(res.data.mustChangePassword ? "/change-password" : (await getUiMode()) === "simple" ? "/home" : "/dashboard");
+  redirect(res.data.mustChangePassword ? "/change-password" : (await getUiMode()) === "simple" ? "/books" : "/dashboard");
 }
 
 // ------------------------------------------------------------------ password change

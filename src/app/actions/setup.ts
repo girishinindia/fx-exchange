@@ -44,6 +44,12 @@ export async function completeProfileAction(_prev: SetupState, form: FormData): 
 
 export async function completeCompanySetupAction(_prev: SetupState, form: FormData): Promise<SetupState> {
   const s = await requireSession({ stage: "company" });
+  // The multi-currency desk ticks every currency it deals in. The database still wants one of
+  // them named as the "primary" currency (it must differ from the book currency); the first one
+  // ticked is given that name and the rest are switched on beside it — no screen treats it specially.
+  const book = String(form.get("baseCurrency") ?? "").trim().toUpperCase();
+  const dealIn = [...new Set(form.getAll("deal").map((v) => String(v).trim().toUpperCase()).filter((v) => /^[A-Z]{3}$/.test(v) && v !== book))];
+  if (form.has("dealList") && dealIn.length === 0) return { error: "Tick at least one other currency you deal in" };
   const parsed = z.object({
     legalName: z.string().trim().min(2, "Enter the company's registered name").max(200),
     displayName: z.string().trim().max(200).optional().transform((v) => v || null),
@@ -61,7 +67,7 @@ export async function completeCompanySetupAction(_prev: SetupState, form: FormDa
     licenseNo: z.string().trim().max(60).optional().transform((v) => v || null),
   }).safeParse({
     legalName: form.get("legalName"), displayName: opt(form, "displayName"),
-    primaryCurrency: form.get("primaryCurrency"), baseCurrency: opt(form, "baseCurrency"), phone: opt(form, "phone"), email: opt(form, "email"),
+    primaryCurrency: dealIn[0] ?? form.get("primaryCurrency"), baseCurrency: opt(form, "baseCurrency"), phone: opt(form, "phone"), email: opt(form, "email"),
     address: opt(form, "address"), city: opt(form, "city"), state: opt(form, "state"),
     pincode: opt(form, "pincode"), gstin: opt(form, "gstin"), pan: opt(form, "pan"),
     licenseNo: opt(form, "licenseNo"),
@@ -70,14 +76,21 @@ export async function completeCompanySetupAction(_prev: SetupState, form: FormDa
   const d = parsed.data;
 
   try {
-    const [r] = await withTenant(await tenantOf(s), (tx) =>
-      tx<{ v: Record<string, string> }[]>`select ex.fn_complete_company_setup(${tx.json({
+    const [r] = await withTenant(await tenantOf(s), async (tx) => {
+      const done = await tx<{ v: Record<string, string> }[]>`select ex.fn_complete_company_setup(${tx.json({
         legal_name: d.legalName, display_name: d.displayName, primary_currency: d.primaryCurrency,
         base_currency: d.baseCurrency ?? null,
         phone: d.phone, email: d.email, address: d.address, city: d.city, state: d.state,
         pincode: d.pincode, gstin: d.gstin, pan: d.pan, license_no: d.licenseNo,
-      } as never)}) as v`);
+      } as never)}) as v`;
+      for (const c of dealIn.slice(1)) {
+        await tx`insert into ex.company_currency (currency_code) values (${c}) on conflict (company_id, currency_code) do update set is_active = true`;
+      }
+      // Cash and Bank for every currency, and the Party Account, ready before the first entry
+      await tx`select ex.fn_seed_multi_currency()`;
+      return done;
+    });
     await patchSession(s.sid, { companySetUp: true, companyName: String(r.v.display_name ?? d.legalName) });
   } catch (e) { return fail(e); }
-  redirect("/dashboard?setup=done");
+  redirect("/opening");
 }

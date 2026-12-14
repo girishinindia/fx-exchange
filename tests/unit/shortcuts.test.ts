@@ -26,12 +26,12 @@ describe("shortcut keys", () => {
     const go = (code: string, key: string, shift = false, chord = false) => matchShortcut(list, ev(code, key, shift), chord)?.href ?? matchShortcut(list, ev(code, key, shift), chord)?.id;
     expect(go("KeyD", "d")).toBe("/deposits/new");
     expect(go("KeyS", "s")).toBe("/deals/new");
-    expect(go("KeyW", "w")).toBe("/entry?mode=sell&party=walk-in");
+    expect(go("KeyX", "x")).toBe("/entry?mode=exchange");
     expect(go("KeyH", "h")).toBe("/payouts/new");
     expect(go("KeyR", "r")).toBe("/receipts/new");
     expect(go("KeyP", "p")).toBe("/settlements/new");
     expect(go("KeyE", "e")).toBe("/entry?mode=expense");
-    expect(go("KeyT", "t")).toBe("/entry?mode=transfer");
+    expect(go("KeyT", "t")).toBe("/entry?mode=move");
     expect(go("KeyJ", "j")).toBe("/vouchers/new");
     expect(go("KeyN", "n")).toBe("/parties/new");
     expect(go("KeyL", "l")).toBe("ledger");
@@ -47,13 +47,13 @@ describe("shortcut keys", () => {
   it("in the Simple portal every entry key opens its line on the Entry page", () => {
     const list = allowedShortcuts(EVERYTHING, { isAdmin: true, mode: "simple" });
     const go = (code: string, key: string) => matchShortcut(list, ev(code, key), false)?.href;
-    expect(go("KeyD", "d")).toBe("/entry?mode=buy");
-    expect(go("KeyS", "s")).toBe("/entry?mode=sell");
-    expect(go("KeyH", "h")).toBe("/entry?mode=handover");
+    expect(go("KeyD", "d")).toBe("/entry?mode=deposit");
+    expect(go("KeyS", "s")).toBe("/entry?mode=sale");
+    expect(go("KeyH", "h")).toBe("/entry?mode=purchase");
     expect(go("KeyR", "r")).toBe("/entry?mode=receive");
     expect(go("KeyP", "p")).toBe("/entry?mode=pay");
     expect(go("KeyE", "e")).toBe("/entry?mode=expense");
-    expect(go("KeyT", "t")).toBe("/entry?mode=transfer");
+    expect(go("KeyT", "t")).toBe("/entry?mode=move");
   });
 
   it("works by the physical key — Caps Lock or a Gujarati layout makes no difference", () => {
@@ -66,7 +66,7 @@ describe("shortcut keys", () => {
     const viewer = allowedShortcuts(["party.view", "report.view"], { isAdmin: false, mode: "simple" });
     expect(viewer.some((s) => s.id === "deposit")).toBe(false);
     expect(viewer.some((s) => s.id === "ledger")).toBe(true);
-    expect(viewer.find((s) => s.id.startsWith("go-home"))?.href).toBe("/home");
+    expect(viewer.find((s) => s.id.startsWith("go-home"))?.href).toBe("/books");
     expect(matchShortcut(viewer, ev("KeyD", "d"), false)).toBeUndefined();
     expect(matchAny(ev("KeyD", "d"), false)?.label).toBe("Record a deposit"); // so it can say "not open to your account"
   });

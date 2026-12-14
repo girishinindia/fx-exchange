@@ -35,10 +35,12 @@ export function CompanySetupForm({
   currencies: Array<{ value: string; label: string; forBooks: boolean }>;
 }) {
   const [state, onSubmit, pending] = useFormAction<SetupState>(completeCompanySetupAction, {});
-  const [book, setBook] = useState(baseCurrency);
-  const [currency, setCurrency] = useState(baseCurrency === "USD" ? "EUR" : "USD");
-  // the two are never the same: choosing one for the books moves the other off it
-  const chooseBook = (v: string) => { setBook(v); if (v === currency) setCurrency(v === "USD" ? "EUR" : "USD"); };
+  // Profit is counted in the book currency; the multi-currency desk keeps its books in dollars
+  // unless the company chooses otherwise. (baseCurrency is only the placeholder the console set.)
+  const [book, setBook] = useState(baseCurrency === "INR" ? "USD" : baseCurrency);
+  const [deal, setDeal] = useState<string[]>([]);
+  // the book currency is never also ticked as a currency dealt in
+  const chooseBook = (v: string) => { setBook(v); setDeal(deal.filter((c) => c !== v)); };
 
   return (
     <form onSubmit={onSubmit} className="space-y-6">
@@ -70,27 +72,36 @@ export function CompanySetupForm({
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Your two currencies</h2>
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Your currencies</h2>
         <div className="grid md:grid-cols-2 gap-3">
           <SelectField label="Your books are kept in" name="baseCurrency" required
                        value={book} onChange={(e) => chooseBook(e.target.value)}
                        options={currencies.filter((c) => c.forBooks)}
-                       hint={`Every ledger, trial balance and report totals in ${book}. A desk in India keeps its books in INR.`} />
-          <SelectField label="The currency depositors bring you" name="primaryCurrency" required
-                       value={currency} onChange={(e) => setCurrency(e.target.value)}
-                       options={currencies.filter((c) => c.value !== book)}
-                       hint="The dealing currency. Nearly every desk deals in dollars." />
+                       hint={`Profit and the value of every currency you hold are counted in ${book}.`} />
+        </div>
+        <div>
+          <input type="hidden" name="dealList" value="1" />
+          <span className="mb-1 block text-sm font-medium text-slate-700">Currencies you deal in <span className="text-rose-600">*</span></span>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-lg border border-slate-200 bg-white p-3 text-sm sm:grid-cols-3 lg:grid-cols-4">
+            {currencies.filter((c) => c.value !== book).map((c) => (
+              <label key={c.value} className="flex items-center gap-2">
+                <input type="checkbox" name="deal" value={c.value} checked={deal.includes(c.value)}
+                  onChange={(e) => setDeal(e.target.checked ? [...deal, c.value] : deal.filter((v) => v !== c.value))} className="h-4 w-4 accent-sky-600" />
+                <span className="truncate">{c.label}</span>
+              </label>
+            ))}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">Each one gets its own Cash and Bank balance. Tick at least one; more can be switched on later under More → Currencies.</p>
         </div>
         <Note tone="amber" icon="fa-lock">
-          <b>Both lock with your first entry.</b> Until then an Administrator can change either one under
+          <b>The book currency locks with your first entry.</b> Until then an Administrator can change it under
           More → Company Settings → Books &amp; currency. After the first entry — an opening balance
-          counts — neither can be changed: every ledger is totalled in {book}, every deposit this desk
-          takes is in {currency}, and every deal is priced from it.
+          counts — it cannot be changed: every currency is valued, and all profit is counted, in {book}.
         </Note>
       </section>
 
       <SubmitButton pending={pending} icon="fa-flag-checkered">
-        {pending ? "Setting up…" : `Set ${code} up — books in ${book}, dealing in ${currency}`}
+        {pending ? "Setting up…" : `Set ${code} up — books in ${book}`}
       </SubmitButton>
     </form>
   );

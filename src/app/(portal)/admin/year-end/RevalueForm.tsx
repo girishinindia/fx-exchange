@@ -50,7 +50,7 @@ export function RevalueForm({ positions, baseCurrency, today }: { positions: Ope
             <tr>
               <th className="px-3 py-2 text-left font-semibold">Currency</th>
               <th className="px-3 py-2 text-right font-semibold">Held</th>
-              <th className="px-3 py-2 text-right font-semibold">Owed to clients &amp; depositors</th>
+              <th className="px-3 py-2 text-right font-semibold">Owed to parties (net)</th>
               <th className="px-3 py-2 text-right font-semibold">Carried at</th>
               <th className="px-3 py-2 text-right font-semibold">Closing rate</th>
               <th className="px-3 py-2 text-right font-semibold">{B.txt("Gain / loss (₹)")}</th>
@@ -98,10 +98,9 @@ export function RevalueForm({ positions, baseCurrency, today }: { positions: Ope
       </div>
 
       <Note icon="fa-lightbulb">
-        Euros held against euros promised to a client move together, so a matched position shows no gain however the
-        rate has changed. What shows up here is the company&apos;s own exposure — currency it holds beyond what it owes,
-        or owes beyond what it holds — and &quot;owes&quot; counts both promises: currency owed to clients and the
-        dealing currency owed to depositors. It goes to <b>Unrealised Exchange Gain/Loss</b> in {baseCurrency} and stays there
+        Every balance in another currency is restated: the Cash and Bank you hold, and what each party owes you or
+        you owe a party. Currency held against the same currency owed to a party moves together, so a matched position
+        shows no gain however the rate has changed. The difference goes to <b>Unrealised Exchange Gain/Loss</b> in {baseCurrency} and stays there
         until the money actually moves.
       </Note>
 

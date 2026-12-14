@@ -34,8 +34,8 @@ export function PartyForm({ party, opening }: { party?: PartyRow; opening?: NewP
       </div>
 
       <Note icon="fa-user-group">
-        Saved as a <b>depositor and a client</b>, both — so this name can bring currency in and buy currency out
-        without being set up twice.
+        One record does everything: this party can deposit, exchange, buy from us or sell to us (a supplier),
+        and keeps one balance per currency.
       </Note>
 
       {!party && opening && <NewPartyOpening info={opening} open={withOpening} onOpen={setWithOpening} />}

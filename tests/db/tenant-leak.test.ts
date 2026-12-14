@@ -245,7 +245,7 @@ describe.skipIf(!ADMIN)("tenant-leak suite", () => {
       if (!(e instanceof Rollback)) throw e;
     }
 
-    expect(r.emptyTablesInA).toEqual(["deal", "deal_funding", "deposit"]); // filled by phases 8–9
+    expect(r.emptyTablesInA).toEqual(["deal", "deal_funding", "deposit", "trade"]); // filled by phases 8–9; trade by 0029
     expect(r.bSeesFromA).toEqual([]);
     for (const [k, v] of Object.entries(r.direct as Record<string, string>)) expect([k, v]).not.toEqual([k, "CHANGED"]);
     for (const [k, v] of Object.entries(r.functions as Record<string, string>)) expect([k, v]).toEqual([k, "refused"]);

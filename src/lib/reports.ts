@@ -205,8 +205,8 @@ function ageByFifo(lines: AgeingLine[], asAt: string) {
 export const __testing = { ageByFifo };
 
 export const CA_PACK = [
-  "trialbalance", "profitloss", "balancesheet", "currencyposition",
-  "partybalances", "ageing", "deals", "journal",
+  "trialbalance", "profitloss", "balancesheet", "currencytrial", "currencyprofit",
+  "partycurrency", "entries", "journal",
 ] as const;
 
 export const REPORTS: Record<string, ReportDef> = {
@@ -383,6 +383,7 @@ export const REPORTS: Record<string, ReportDef> = {
 
   currencyposition: {
     title: "Currency position",
+    hidden: true, // belongs to the old depositor → client cycle; still opens by its address
     description: "What the company holds in every currency, its carrying value in rupees and the rate behind it.",
     icon: "fa-coins",
     group: "Accounts",
@@ -409,9 +410,191 @@ export const REPORTS: Record<string, ReportDef> = {
     },
   },
 
+  // ---------------------------------------------------------------- the multi-currency desk (0029)
+  currencytrial: {
+    title: "Trial balance by currency",
+    description: "Opening, in, out and closing for Cash and Bank in every currency, what the stock is carried at, and the profit made on each currency in the period.",
+    icon: "fa-list-check",
+    group: "Accounts",
+    params: ["period"],
+    async run(tx, p) {
+      const rows = (await tx`
+        select trim(currency_code) as currency, opening_cash, opening_bank, in_cash, in_bank, out_cash, out_bank,
+               closing_cash, closing_bank, closing_value, avg_cost, profit
+          from ex.fn_currency_trial_balance(${p.from}::date, ${p.to}::date)`) as unknown as Record<string, string | null>[];
+      const columns: Col[] = [
+        { key: "currency", label: "Currency", type: "text" },
+        { key: "opening_cash", label: "Opening · Cash", type: "qty" },
+        { key: "opening_bank", label: "Opening · Bank", type: "qty" },
+        { key: "in_cash", label: "In · Cash", type: "qty" },
+        { key: "in_bank", label: "In · Bank", type: "qty" },
+        { key: "out_cash", label: "Out · Cash", type: "qty" },
+        { key: "out_bank", label: "Out · Bank", type: "qty" },
+        { key: "closing_cash", label: "Closing · Cash", type: "qty" },
+        { key: "closing_bank", label: "Closing · Bank", type: "qty" },
+        { key: "rate", label: "Carried at", type: "rate" },
+        { key: "value", label: T("Value (₹)"), type: "money", total: true },
+        { key: "profit", label: T("Profit / loss (₹)"), type: "money", total: true },
+      ];
+      const f = (v: string | null) => Number(v ?? 0).toFixed(2);
+      const out: Row[] = rows.map((r) => ({
+        currency: r.currency, opening_cash: f(r.opening_cash), opening_bank: f(r.opening_bank),
+        in_cash: f(r.in_cash), in_bank: f(r.in_bank), out_cash: f(r.out_cash), out_bank: f(r.out_bank),
+        closing_cash: f(r.closing_cash), closing_bank: f(r.closing_bank),
+        rate: r.avg_cost && Number(r.avg_cost) !== 1 ? qRate(r.avg_cost, r.currency, true) : null,
+        value: f(r.closing_value), profit: f(r.profit),
+      }));
+      return { columns, rows: out, totals: sumRows(out, columns, "Total"),
+               note: "Closing = Opening + In − Out. Opening is the opening balance plus everything before the first date. Profit on a currency is what it fetched when it went out, less its average cost; a year-end restatement is not in this column.",
+               chart: { label: "currency", value: "value", title: "Value held by currency" } };
+    },
+  },
+
+  currencyprofit: {
+    title: "Profit by currency",
+    description: "For every currency that went out in the period: how much, what it fetched, what it had cost and the profit or loss.",
+    icon: "fa-chart-line",
+    group: "Accounts",
+    params: ["period"],
+    async run(tx, p) {
+      const rows = (await tx`
+        select trim(t.profit_currency) as currency, count(*)::int as entries,
+               sum(case when t.out_currency = t.profit_currency and t.out_via <> 'ACCOUNT' then t.out_amount else 0 end) as units,
+               sum(t.in_value) as fetched, sum(t.out_value) as cost, sum(t.profit) as profit
+          from ex.trade t join ex.voucher v on v.id = t.voucher_id and v.status = 'POSTED'
+         where t.profit <> 0 and t.trade_date between ${p.from}::date and ${p.to}::date
+         group by 1 order by 1`) as unknown as Record<string, string>[];
+      const columns: Col[] = [
+        { key: "currency", label: "Currency", type: "text" },
+        { key: "entries", label: "Entries", type: "int", total: true },
+        { key: "units", label: "Went out", type: "qty" },
+        { key: "fetched", label: T("Fetched (₹)"), type: "money", total: true },
+        { key: "cost", label: T("Cost (₹)"), type: "money", total: true },
+        { key: "profit", label: T("Profit / loss (₹)"), type: "money", total: true },
+      ];
+      const out: Row[] = rows.map((r) => ({ currency: r.currency, entries: Number(r.entries), units: Number(r.units).toFixed(2),
+        fetched: Number(r.fetched).toFixed(2), cost: Number(r.cost).toFixed(2), profit: Number(r.profit).toFixed(2) }));
+      return { columns, rows: out, totals: sumRows(out, columns, "Total"), chart: out.length > 1 ? { label: "currency", value: "profit", title: "Profit by currency" } : undefined };
+    },
+  },
+
+  partycurrency: {
+    title: "Party balances by currency",
+    description: "What every party owes us, and what we owe every party, in each currency — never added across currencies.",
+    icon: "fa-users",
+    group: "Parties",
+    params: ["q"],
+    async run(tx, p) {
+      const like = p.q ? `%${p.q}%` : null;
+      const rows = (await tx`
+        select b.party_code as code, b.full_name as name, trim(b.currency_code) as currency, b.fx, b.book_value
+          from ex.v_party_currency_balance b
+         where b.fx <> 0 and (${like}::text is null or b.full_name ilike ${like} or b.party_code ilike ${like})
+         order by b.full_name, b.currency_code`) as unknown as Record<string, string>[];
+      const columns: Col[] = [
+        { key: "code", label: "Code", type: "text" },
+        { key: "name", label: "Party", type: "text" },
+        { key: "currency", label: "Currency", type: "text" },
+        { key: "owes", label: "Owes us", type: "qty" },
+        { key: "owed", label: "We owe", type: "qty" },
+        { key: "receivable", label: T("Owes us, book value (₹)"), type: "money", total: true },
+        { key: "payable", label: T("We owe, book value (₹)"), type: "money", total: true },
+      ];
+      const out: Row[] = rows.map((r) => {
+        const fx = Number(r.fx), v = Number(r.book_value);
+        return { code: r.code, name: r.name, currency: r.currency,
+          owes: fx > 0 ? fx.toFixed(2) : null, owed: fx < 0 ? (-fx).toFixed(2) : null,
+          receivable: v > 0 ? v.toFixed(2) : null, payable: v < 0 ? (-v).toFixed(2) : null };
+      });
+      return { columns, rows: out, totals: sumRows(out, columns, "Total") };
+    },
+  },
+
+  partyledger: {
+    title: "Party statement",
+    description: "One party's entries, currency by currency, with the running balance of each currency.",
+    icon: "fa-file-invoice",
+    group: "Parties",
+    params: ["period", "party"],
+    async run(tx, p) {
+      const columns: Col[] = [
+        { key: "currency", label: "Currency", type: "text" },
+        { key: "date", label: "Date", type: "date" },
+        { key: "voucher", label: "Voucher", type: "text" },
+        { key: "what", label: "Entry", type: "text" },
+        { key: "debit", label: "Owes us (+)", type: "qty" },
+        { key: "credit", label: "We owe (−)", type: "qty" },
+        { key: "balance", label: "Balance", type: "qty" },
+        { key: "side", label: "", type: "text" },
+      ];
+      if (!p.party) return { columns, rows: [], totals: null, note: "Choose a party to see its statement." };
+      const rows = (await tx`
+        select trim(l.currency_code) as currency, to_char(l.voucher_date, 'YYYY-MM-DD') as date, l.voucher_no,
+               case when l.is_opening then 'Opening balance' when l.voucher_type = 'REVERSAL' then 'Reversal'
+                    else initcap(coalesce(l.kind, l.voucher_type)) end
+                 || case when l.status = 'REVERSED' then ' (reversed)' else '' end as what,
+               l.debit_fx, l.credit_fx, l.balance_fx
+          from ex.v_party_currency_ledger l
+         where l.party_id = ${p.party} and l.voucher_date <= ${p.to}::date
+         order by l.currency_code, l.voucher_date, l.voucher_id`) as unknown as Record<string, string | null>[];
+      const out: Row[] = rows.map((r) => {
+        const b = Number(r.balance_fx);
+        return { currency: r.currency, date: r.date, voucher: String(r.voucher_no).split("/").slice(-2).join("/"), what: r.what,
+          debit: r.debit_fx ? Number(r.debit_fx).toFixed(2) : null, credit: r.credit_fx ? Number(r.credit_fx).toFixed(2) : null,
+          balance: Math.abs(b).toFixed(2), side: b > 0 ? "owes us" : b < 0 ? "we owe" : "settled" };
+      });
+      return { columns, rows: out, totals: null, note: "From the first entry to the closing date. Each currency keeps its own running balance." };
+    },
+  },
+
+  entries: {
+    title: "Entries register",
+    description: "Every deposit, exchange, purchase, sale, receipt and payment in the period: what was received, what was given, and the profit.",
+    icon: "fa-right-left",
+    group: "Registers",
+    params: ["period", "cur", "q"],
+    async run(tx, p) {
+      const like = p.q ? `%${p.q}%` : null;
+      const rows = (await tx`
+        select to_char(t.trade_date, 'YYYY-MM-DD') as date, v.voucher_no, initcap(t.kind) as kind, v.status, pa.full_name as party,
+               trim(t.in_currency) as in_cur, t.in_amount, t.in_via, trim(t.out_currency) as out_cur, t.out_amount, t.out_via,
+               t.in_value, t.out_value, t.profit, t.reference_no
+          from ex.trade t join ex.voucher v on v.id = t.voucher_id join ex.party pa on pa.id = t.party_id
+         where t.trade_date between ${p.from}::date and ${p.to}::date
+           and (${p.cur}::text is null or t.in_currency = ${p.cur} or t.out_currency = ${p.cur})
+           and (${like}::text is null or pa.full_name ilike ${like} or v.voucher_no ilike ${like} or t.reference_no ilike ${like})
+         order by t.trade_date, t.id`) as unknown as Record<string, string | null>[];
+      const via = (x: string | null) => (x === "CASH" ? "Cash" : x === "BANK" ? "Bank" : "Account");
+      const columns: Col[] = [
+        { key: "date", label: "Date", type: "date" },
+        { key: "voucher", label: "Voucher", type: "text" },
+        { key: "kind", label: "Entry", type: "text" },
+        { key: "party", label: "Party", type: "text" },
+        { key: "received", label: "Received", type: "text" },
+        { key: "gave", label: "Gave", type: "text" },
+        { key: "value", label: T("Worth (₹)"), type: "money", total: true },
+        { key: "cost", label: T("Cost (₹)"), type: "money", total: true },
+        { key: "profit", label: T("Profit / loss (₹)"), type: "money", total: true },
+        { key: "ref", label: "Reference", type: "text" },
+      ];
+      const q2 = (v: string | null) => Number(v ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const live = rows.filter((r) => r.status === "POSTED");
+      const out: Row[] = rows.map((r) => ({
+        date: r.date, voucher: String(r.voucher_no).split("/").slice(-2).join("/"),
+        kind: r.status === "POSTED" ? r.kind : `${r.kind} (reversed)`, party: r.party,
+        received: `${q2(r.in_amount)} ${r.in_cur} · ${via(r.in_via)}`, gave: `${q2(r.out_amount)} ${r.out_cur} · ${via(r.out_via)}`,
+        // a reversed entry is listed, and counts for nothing
+        value: r.status === "POSTED" ? Number(r.in_value).toFixed(2) : null, cost: r.status === "POSTED" ? Number(r.out_value).toFixed(2) : null,
+        profit: r.status === "POSTED" ? Number(r.profit).toFixed(2) : null, ref: r.reference_no,
+      }));
+      return { columns, rows: out, totals: sumRows(out, columns, `Total · ${live.length} ${live.length === 1 ? "entry" : "entries"}`) };
+    },
+  },
+
   // ---------------------------------------------------------------- Parties
   partybalances: {
     title: "Party balances",
+    hidden: true, // belongs to the old depositor → client cycle; still opens by its address
     description: "What every client owes us, what we owe every depositor, and the currency still to be delivered.",
     icon: "fa-users",
     group: "Parties",
@@ -458,6 +641,7 @@ export const REPORTS: Record<string, ReportDef> = {
 
   clientsummary: {
     title: "Client summary",
+    hidden: true, // belongs to the old depositor → client cycle; still opens by its address
     description: "Every client on both tracks: rupees they owe us, and the value of the currency we still owe them.",
     icon: "fa-user-tie",
     group: "Parties",
@@ -498,6 +682,7 @@ export const REPORTS: Record<string, ReportDef> = {
 
   ageing: {
     title: "Ageing",
+    hidden: true, // belongs to the old depositor → client cycle; still opens by its address
     description: "How long money has been outstanding — clients' rupees, currency still to deliver, and what depositors are waiting for.",
     icon: "fa-hourglass-half",
     group: "Parties",
@@ -561,6 +746,7 @@ export const REPORTS: Record<string, ReportDef> = {
 
   clientstatement: {
     title: "Client statement",
+    hidden: true, // belongs to the old depositor → client cycle; still opens by its address
     description: "One client's account on both tracks: the rupees they owe us, and the currency we owe them.",
     icon: "fa-file-invoice-dollar",
     group: "Parties",
@@ -648,6 +834,7 @@ export const REPORTS: Record<string, ReportDef> = {
 
   currencydue: {
     title: "Currency to deliver",
+    hidden: true, // belongs to the old depositor → client cycle; still opens by its address
     description: "Currency promised to clients and not yet handed over, per client and per currency.",
     icon: "fa-hand-holding",
     group: "Parties",
@@ -676,6 +863,7 @@ export const REPORTS: Record<string, ReportDef> = {
 
   cycles: {
     title: "Where each depositor's money is",
+    hidden: true, // belongs to the old depositor → client cycle; still opens by its address
     description: "The loop, one line per depositor: how much came in, how much is dealt out, how much clients have paid back, how much has gone home — and whether the cycle has closed.",
     icon: "fa-rotate",
     group: "Parties",
@@ -728,6 +916,7 @@ export const REPORTS: Record<string, ReportDef> = {
 
   depositorprofit: {
     title: "What each depositor has earned us",
+    hidden: true, // belongs to the old depositor → client cycle; still opens by its address
     description: "The margin on deals their money funded, and the gain or loss on the rate between taking it and paying for it.",
     icon: "fa-hand-holding-dollar",
     group: "Parties",
@@ -771,6 +960,7 @@ export const REPORTS: Record<string, ReportDef> = {
 
   depositorsummary: {
     title: "Depositor summary",
+    hidden: true, // belongs to the old depositor → client cycle; still opens by its address
     description: "One line per depositor: currency brought in, what it cost, what has been paid back and what is still owed.",
     icon: "fa-hand-holding-dollar",
     group: "Parties",
@@ -818,6 +1008,7 @@ export const REPORTS: Record<string, ReportDef> = {
 
   depositorstatement: {
     title: "Depositor statement",
+    hidden: true, // belongs to the old depositor → client cycle; still opens by its address
     description: "One depositor's account: every deposit and every payment, with the balance after each line.",
     icon: "fa-file-invoice-dollar",
     group: "Parties",
@@ -890,6 +1081,7 @@ export const REPORTS: Record<string, ReportDef> = {
   // ---------------------------------------------------------------- Registers
   deposits: {
     title: "Deposit register",
+    hidden: true, // belongs to the old depositor → client cycle; still opens by its address
     description: "Every deposit in the period with its rate, its rupee value and how much of it is still unspent.",
     icon: "fa-down-long",
     group: "Registers",
@@ -932,6 +1124,7 @@ export const REPORTS: Record<string, ReportDef> = {
 
   deals: {
     title: "Deal register",
+    hidden: true, // belongs to the old depositor → client cycle; still opens by its address
     description: "Every deal in the period: what the client got, what they were billed, what it cost and the margin.",
     icon: "fa-right-left",
     group: "Registers",
@@ -986,6 +1179,7 @@ export const REPORTS: Record<string, ReportDef> = {
 
   payouts: {
     title: "Payout register",
+    hidden: true, // belongs to the old depositor → client cycle; still opens by its address
     description: "Currency handed to clients in the period, with what it was carried at.",
     icon: "fa-money-bill-transfer",
     group: "Registers",
@@ -1030,6 +1224,7 @@ export const REPORTS: Record<string, ReportDef> = {
 
   receipts: {
     title: "Receipt register",
+    hidden: true, // belongs to the old depositor → client cycle; still opens by its address
     description: "Rupees received from clients in the period — the money that settles the depositors.",
     icon: "fa-inbox",
     group: "Registers",
@@ -1063,6 +1258,7 @@ export const REPORTS: Record<string, ReportDef> = {
 
   settlements: {
     title: "Settlement register",
+    hidden: true, // belongs to the old depositor → client cycle; still opens by its address
     description: "Every payment made to a depositor in the period: the currency settled, the rupees paid, what it stood at in the books, and the gain or loss on the rate.",
     icon: "fa-up-long",
     group: "Registers",

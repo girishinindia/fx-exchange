@@ -9,6 +9,8 @@ import { requireSession, tenantOf } from "@/lib/session";
 import { daySheet, walkIn } from "@/server/services/day";
 import { availableDeposits } from "@/server/services/deals";
 import { DayGrid } from "./DayGrid";
+import { entryOptions } from "@/server/services/trades";
+import { TradeForm, type TradeTab } from "./TradeForm";
 import { EntryForm, type CashOpt, type DueOpt, type ExpenseOpt, type LineKind, type PartyOpt } from "./EntryForm";
 
 export const metadata: Metadata = { title: "Entry" };
@@ -24,16 +26,20 @@ export default async function EntryPage({ searchParams }: PageProps<"/entry">) {
   const perms = await getPermissions(s);
   const company = await getCompanyInfo(s);
   const sp = await searchParams;
-  const kinds: LineKind[] = ["buy", "sell", "receive", "handover", "pay", "expense", "transfer"];
-  const mode: LineKind = kinds.find((k) => k === sp.mode) ?? "buy";
+  // The multi-currency desk (TradeForm) is the entry line. The old form is kept for Expense only.
+  const tabs: TradeTab[] = ["deposit", "exchange", "purchase", "sale", "receive", "pay", "move"];
+  const tab: TradeTab = tabs.find((k) => k === sp.mode) ?? "deposit";
+  const expense = sp.mode === "expense";
+  const mode: LineKind = "expense";
   // ?party=<id> or ?due=<id>:<currency> — Home's to-do opens the line with the party chosen
   const pre = typeof sp.due === "string" && /^\d+:[A-Z]{3}$/.test(sp.due) ? sp.due
             : typeof sp.party === "string" && /^\d+$/.test(sp.party) ? sp.party : undefined;
   // ?party=walk-in — the W key: a counter sale with the walk-in customer already picked
-  const walkInFirst = mode === "sell" && sp.party === "walk-in";
+  const walkInFirst = false;
   const today = todayISO();
   const date = typeof sp.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : today;
-  const canEnter = perms.has("deal.manage") || perms.has("voucher.create");
+  const canEnter = perms.has("voucher.create");
+  const opts = canEnter && perms.has("voucher.view") && !expense ? await entryOptions(s) : null;
 
   // the walk-in party exists from the first time somebody who can post opens this page
   if (canEnter) await walkIn(s).catch(() => null);
@@ -68,12 +74,17 @@ export default async function EntryPage({ searchParams }: PageProps<"/entry">) {
 
   return (
     <div className="space-y-4">
-      {canEnter && isToday ? (
+      {canEnter && isToday && !expense && opts ? (
         <Card>
+          <TradeForm key={`${tab}${pre ?? ""}`} tab={tab} preParty={pre && /^\d+$/.test(pre) ? pre : undefined} opts={opts} today={today} />
+        </Card>
+      ) : canEnter && isToday ? (
+        <Card>
+          <p className="mb-3 text-sm"><Link href="/entry" className="font-semibold text-sky-700 underline">← Back to Deposit · Exchange · Purchase · Sale</Link></p>
           <EntryForm key={`${mode}${walkInFirst ? "-walk-in" : ""}${pre ?? ""}`} mode={mode} walkInFirst={walkInFirst} preselect={pre} parties={parties} currencies={currencies} deposits={deposits} cash={cash} expenseHeads={expenseHeads}
             clientDue={clientDue} depositorDue={depositorDue}
             base={company.baseCurrency} primary={company.primaryCurrency} today={today}
-            canSell={perms.has("deal.manage")} canCreate={perms.has("voucher.create")} />
+            canSell={false} canCreate={perms.has("voucher.create")} only={["expense"]} />
         </Card>
       ) : !isToday ? (
         <Note tone="sky" icon="fa-calendar-day">You are looking at <b>{fmtDate(date)}</b>. New lines are added on today&rsquo;s sheet — <Link href="/entry" className="font-semibold underline">back to today</Link>. A line dated in the past can be posted from today&apos;s sheet with “Today · change”.</Note>

@@ -6,7 +6,7 @@ import { CA_PACK } from "@/lib/reports";
 
 export const dynamic = "force-dynamic";
 
-const ALLOWED = new Set<string>([...CA_PACK, "ageing", "clientsummary", "depositorsummary", "depositorprofit", "cycles", "currencydue"]);
+const ALLOWED = new Set<string>([...CA_PACK, "partyledger", "ageing", "clientsummary", "depositorsummary", "depositorprofit", "cycles", "currencydue", "currencyposition", "partybalances", "deals"]);
 
 /**
  * GET /api/v1/reports/statements?name=profitloss&from=&to=

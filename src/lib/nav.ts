@@ -5,16 +5,15 @@ export type NavGroup = { title: string; items: NavItem[]; adminOnly?: boolean };
 export const NAV: NavGroup[] = [
   {
     title: "Overview",
-    items: [{ href: "/dashboard", icon: "fa-gauge-high", label: "Dashboard", phase: 7 }],
+    items: [{ href: "/books", icon: "fa-scale-balanced", label: "Books by currency", phase: 14 }],
   },
   {
     title: "Daily work",
+    // the multi-currency desk: one entry line, one page of books. The registers of the old
+    // depositor → client cycle (/deposits, /deals, /payouts, /receipts, /settlements) still
+    // exist for any company that used them, but are no longer on the menu.
     items: [
-      { href: "/deposits", icon: "fa-down-long", label: "Deposits", phase: 8 },
-      { href: "/deals", icon: "fa-right-left", label: "Deals", phase: 9 },
-      { href: "/payouts", icon: "fa-money-bill-transfer", label: "Currency payouts", phase: 10 },
-      { href: "/receipts", icon: "fa-inbox", label: "Receipts", phase: 10 },
-      { href: "/settlements", icon: "fa-up-long", label: "Settlements", phase: 8 },
+      { href: "/entry", icon: "fa-plus", label: "Entry", phase: 14 },
     ],
   },
   {
@@ -23,12 +22,11 @@ export const NAV: NavGroup[] = [
       { href: "/vouchers", icon: "fa-file-lines", label: "Vouchers", phase: 7 },
       { href: "/accounts", icon: "fa-sitemap", label: "Chart of accounts", phase: 7 },
       { href: "/opening", icon: "fa-flag-checkered", label: "Opening balance", phase: 7, adminOnly: true },
-      { href: "/parties/opening", icon: "fa-user-clock", label: "Party opening balances", phase: 7 },
     ],
   },
   {
     title: "Parties",
-    items: [{ href: "/parties", icon: "fa-users", label: "Depositors & clients", phase: 7 }],
+    items: [{ href: "/parties", icon: "fa-users", label: "Parties", phase: 7 }],
   },
   {
     title: "Reports",
@@ -62,7 +60,7 @@ export function findNavItem(pathname: string): NavItem | undefined {
 
 /** Portal routes the proxy protects (optimistic cookie check). */
 export const PROTECTED_PREFIXES = [
-  "/dashboard", "/entry", "/home", "/money", "/more", "/vouchers", "/accounts", "/opening", "/parties", "/reports", "/print", "/search",
+  "/dashboard", "/entry", "/books", "/home", "/money", "/more", "/vouchers", "/accounts", "/opening", "/parties", "/reports", "/print", "/search",
   "/deposits", "/deals", "/payouts", "/receipts", "/settlements",
   "/admin", "/profile", "/change-password", "/setup",
 ];

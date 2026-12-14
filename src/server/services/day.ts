@@ -22,7 +22,7 @@ export type DayCell = { fx: string; inr: string };
 export type DayRow = {
   voucherId: string; voucherNo: string; type: string; status: string;
   /** what the row is, in the client's words */
-  line: "Opening" | "Sell" | "Buy" | "Handed over" | "Received" | "Paid" | "Expense" | "Cash⇄Bank" | "Journal" | "Reversed" | "Restated";
+  line: "Opening" | "Sell" | "Buy" | "Handed over" | "Received" | "Paid" | "Expense" | "Cash⇄Bank" | "Journal" | "Reversed" | "Restated" | "Trade";
   time: string; partyId: string | null; partyName: string | null;
   /** the rate typed on the line, when there was one */
   rate: string | null; currency: string | null;
@@ -222,6 +222,12 @@ export async function daySheet(s: Session, date?: string): Promise<DaySheet> {
           line = "Reversed";
           const reason = (v.narration ?? "").replace(/^Reverses\s+\S+\s*[—-]?\s*/i, "").trim();
           remark = `reversed ${(v.reversal_of_no ?? "").split("/").slice(-2).join("/")}${reason ? ` — ${reason}` : ""}`;
+          break;
+        }
+        case "TRADE": {
+          // an entry of the multi-currency desk: its narration says what it was (Deposit, Exchange, Sale …)
+          line = "Trade";
+          remark = `${v.narration || "entry"}${who ? ` · ${who}` : ""}` + byVia(v.via);
           break;
         }
         case "REVALUATION": { line = "Restated"; remark = v.narration || "stock restated at closing rates"; break; }

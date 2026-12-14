@@ -84,6 +84,10 @@ export async function openPositions(s: Session): Promise<OpenPosition[]> {
           select trim(currency_code) as cur, fx_due as fx, inr_value as inr from ex.v_currency_due
           union all
           select trim(currency_code) as cur, fx_due as fx, inr_value as inr from ex.v_depositor_due
+          union all
+          -- the multi-currency desk's party balances (0029): debit = the party owes us, so the
+          -- sign is turned to match the two above, where a positive figure is owed TO the party
+          select trim(currency_code) as cur, -fx as fx, -book_value as inr from ex.v_party_currency_balance where fx <> 0
         ) o group by 1)
       select coalesce(h.cur, o.cur) as currency_code,
              coalesce(h.fx, 0)::text as held_fx, coalesce(h.inr, 0)::text as held_inr,

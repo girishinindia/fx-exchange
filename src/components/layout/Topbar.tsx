@@ -47,7 +47,7 @@ export async function Topbar({ session }: { session: Session }) {
           maxLength={60}
           aria-label="Search"
           className="w-full rounded-lg border border-sky-100 bg-sky-50/70 pl-9 pr-10 py-2 text-sm placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-200"
-          placeholder="Search voucher no., depositor, client, mobile…"
+          placeholder="Search voucher no., party, mobile…"
         />
         <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded-md border border-slate-300 border-b-[3px] bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold leading-none text-slate-500 sm:block">/</kbd>
       </form>

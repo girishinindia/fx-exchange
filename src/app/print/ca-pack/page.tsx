@@ -54,7 +54,7 @@ export default async function PrintCaPack({ searchParams }: PageProps<"/print/ca
             ))}
           </ol>
           <p className="mt-4 text-xs text-slate-500">
-            Books kept in {company.baseCurrency}; the desk deals in {company.primaryCurrency}. Every voucher number is gapless
+            Books kept in {company.baseCurrency}. Every voucher number is gapless
             within its financial year, and no posted entry can be edited or deleted — corrections appear as reversals.
           </p>
         </div>
