@@ -179,6 +179,7 @@ export type CompanyRow = {
   license_no: string | null; phone: string | null; email: string | null; address: string | null; city: string | null;
   state: string | null; country: string | null; pincode: string | null; base_currency_code: string; primary_currency_code: string;
   fiscal_year_start_month: number; timezone: string; books_start_date: string | null; setup_completed_at: Date | null; vouchers: number;
+  deal_currencies: string;
 };
 
 export async function getCompany(s: Session): Promise<CompanyRow> {
@@ -187,8 +188,11 @@ export async function getCompany(s: Session): Promise<CompanyRow> {
     select id, code, legal_name, display_name, gstin, pan, license_no, phone, email, address, city, state, country, pincode,
            base_currency_code, primary_currency_code, fiscal_year_start_month, timezone,
            to_char(books_start_date, 'YYYY-MM-DD') as books_start_date, setup_completed_at,
-           (select count(*)::int from ex.voucher) as vouchers
-      from ex.company where id = ${s.companyId}`);
+           (select count(*)::int from ex.voucher) as vouchers,
+           -- every currency switched on besides the book currency, for the settings screens
+           coalesce((select string_agg(trim(cc.currency_code), ', ' order by cc.display_order, cc.currency_code)
+                       from ex.company_currency cc where cc.is_active and trim(cc.currency_code) <> trim(co.base_currency_code)), '') as deal_currencies
+      from ex.company co where id = ${s.companyId}`);
   return c;
 }
 

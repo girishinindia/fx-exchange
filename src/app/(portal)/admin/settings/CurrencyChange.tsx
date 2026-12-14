@@ -9,15 +9,17 @@ import { Field, Note, SelectField } from "@/components/ui";
 type Cur = { value: string; label: string; forBooks: boolean };
 
 /**
- * Company Settings → Books & currency → Change the currencies.
+ * Company Settings → Books & currency → Change the book currency.
  *
  * Offered only while the company has no voucher (the page decides; the database decides again).
- * The Administrator picks the currency the books are kept in and the dealing currency, types
- * the company code, and both are changed together — so the two can also swap places.
+ * The Administrator picks the currency the books are kept in and types the company code. The
+ * database still wants a second, different currency (the old "dealing currency"); it is kept as
+ * it was, or moved to the old book currency when the new book currency would collide with it,
+ * and is never shown.
  */
 export function CurrencyChange({ code, book, dealing, currencies }: { code: string; book: string; dealing: string; currencies: Cur[] }) {
   return (
-    <ModalButton label="Change the currencies" icon="fa-pen" title="Change the currencies" variant="secondary">
+    <ModalButton label="Change the book currency" icon="fa-pen" title="Change the book currency" variant="secondary">
       <ChangeForm code={code} book={book} dealing={dealing} currencies={currencies} />
     </ModalButton>
   );
@@ -25,30 +27,27 @@ export function CurrencyChange({ code, book, dealing, currencies }: { code: stri
 
 function ChangeForm({ code, book, dealing, currencies }: { code: string; book: string; dealing: string; currencies: Cur[] }) {
   const [b, setB] = useState(book);
-  const [d, setD] = useState(dealing);
-  // the two are never the same: choosing one for the books moves the dealing currency off it
-  const chooseBook = (v: string) => { setB(v); if (v === d) setD(v === book ? dealing : book === v ? dealing : book); };
-  const same = b === book && d === dealing;
+  // the stored second currency is never the same as the book currency: it moves off it when needed
+  const d = b === dealing ? book : dealing;
+  const same = b === book;
 
   return (
     <ActionForm action={changeCurrencies} submit="Change it" icon="fa-check" closeOnSuccess>
       <Note tone="amber" icon="fa-triangle-exclamation">
         This is possible only because <b>{code}</b> has no entries yet. With the first entry — an opening
-        balance counts — both currencies are locked for good.
+        balance counts — the book currency is locked for good.
       </Note>
-      <SelectField label="Books kept in" name="bookCurrency" required value={b} onChange={(e) => chooseBook(e.target.value)}
+      <SelectField label="Books kept in" name="bookCurrency" required value={b} onChange={(e) => setB(e.target.value)}
                    options={currencies.filter((c) => c.forBooks)}
                    hint="Every ledger, trial balance and report totals in this. The cash and bank accounts are renamed to match." />
-      <SelectField label="Dealing currency" name="dealingCurrency" required value={d} onChange={(e) => setD(e.target.value)}
-                   options={currencies.filter((c) => c.value !== b)}
-                   hint="What depositors bring in. Every deposit is counted in it and every deal is priced from it." />
+      <input type="hidden" name="dealingCurrency" value={d} />
       <Field label="Type the company code to confirm" name="confirmCode" required autoComplete="off" placeholder={code}
              className="[&_input]:uppercase" />
-      {same && <p className="text-xs text-slate-500">These are the currencies already set — choose a different one to change anything.</p>}
+      {same && <p className="text-xs text-slate-500">The books are already kept in {book} — choose a different currency to change anything.</p>}
       {!same && (
         <p className="text-xs text-slate-600">
-          After this: books in <b>{b}</b>{b !== book && <> (was {book})</>}, dealing in <b>{d}</b>{d !== dealing && <> (was {dealing})</>}.
-          A currency that is no longer one of the two stays switched on as an ordinary currency; switch it off under Currencies if you do not deal in it.
+          After this: books in <b>{b}</b> (was {book}). The old book currency stays switched on as an ordinary currency;
+          switch it off under Currencies if you do not deal in it.
         </p>
       )}
     </ActionForm>

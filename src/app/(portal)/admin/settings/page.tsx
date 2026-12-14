@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { saveBooks, saveCompanyProfile } from "@/app/actions/settings";
 import { ActionForm } from "@/components/ActionForm";
 import { Badge, Card, Field, Note, PageHeader } from "@/components/ui";
@@ -21,7 +22,7 @@ export default async function SettingsPage() {
   const s = await requirePermission("company.manage");
   if (s.preview) return <Note tone="amber">Settings need a real login.</Note>;
 
-  const { c, fys, currencies } = await withTenant(await tenantOf(s), async (tx) => {
+  const { c, fys, currencies, dealt } = await withTenant(await tenantOf(s), async (tx) => {
     const [c] = await tx<Company[]>`
       select *, to_char(books_start_date, 'YYYY-MM-DD') as books_start_date,
              (select count(*)::int from ex.voucher) as vouchers
@@ -34,9 +35,14 @@ export default async function SettingsPage() {
     const currencies = await tx<{ code: string; name: string; places: number }[]>`
       select trim(code) as code, name, decimal_places as places from ex.currency_master
        where is_active order by (code not in ('INR', 'USD')), code`;
-    return { c, fys, currencies };
+    const dealt = (await tx<{ code: string }[]>`
+      select trim(cc.currency_code) as code from ex.company_currency cc
+       where cc.is_active and trim(cc.currency_code) <> ${c.base_currency_code.trim()} order by cc.display_order, cc.currency_code`).map((r) => r.code);
+    return { c, fys, currencies, dealt };
   });
-  // the two currencies can be changed only until the first voucher (migration 0027)
+  // the book currency can be changed only until the first voucher (migration 0027). The old
+  // "dealing currency" is still stored (the database needs one) but is no longer shown: the
+  // multi-currency desk deals in every currency that is switched on.
   const empty = c.vouchers === 0;
   const book = c.base_currency_code.trim();
   const dealing = c.primary_currency_code.trim();
@@ -66,15 +72,13 @@ export default async function SettingsPage() {
     <div className="p-5 space-y-5">
       {empty ? (
         <Note icon="fa-lock-open" tone="sky">
-          The <b>book currency</b> and the <b>dealing currency</b> can be changed <b>until the first entry is posted</b> —
-          an opening balance counts. After that every ledger is totalled in one and every deposit is counted in the
-          other, so both are locked for good.
+          The <b>book currency</b> can be changed <b>until the first entry is posted</b> — an opening balance counts.
+          After that every ledger is totalled in it, so it is locked for good.
         </Note>
       ) : (
         <Note icon="fa-lock">
-          The <b>book currency</b> and the <b>dealing currency</b> were locked by this company&rsquo;s first entry.
-          Every ledger is totalled in {book}, every deposit the desk has taken is in {dealing} and every deal is
-          priced from it, so there is no way to change either — not here, and not by Genius ITens.
+          The <b>book currency</b> was locked by this company&rsquo;s first entry. Every ledger is totalled in {book},
+          so it cannot be changed — not here, and not by Genius ITens.
         </Note>
       )}
       <div className="grid md:grid-cols-2 gap-4">
@@ -84,9 +88,9 @@ export default async function SettingsPage() {
           <div className="text-xs text-slate-500">Every ledger, trial balance and report totals in this{empty ? "." : " — locked."}</div>
         </div>
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-          <div className="text-sm font-medium text-slate-700">Dealing currency</div>
-          <div className="mt-0.5 text-lg font-semibold text-slate-800">{dealing}</div>
-          <div className="text-xs text-slate-500">What depositors bring in{empty ? "." : " — locked, and can never be changed."}</div>
+          <div className="text-sm font-medium text-slate-700">Currencies you deal in</div>
+          <div className="mt-0.5 text-lg font-semibold text-slate-800">{dealt.length ? dealt.join(", ") : "—"}</div>
+          <div className="text-xs text-slate-500">Switch one on or off under <Link href="/admin/currencies" className="text-sky-700 underline">More → Currencies</Link>.</div>
         </div>
         {empty && (
           <div className="md:col-span-2 -mt-1">
@@ -123,7 +127,7 @@ export default async function SettingsPage() {
             ))}
           </tbody>
         </table>
-        <p className="mt-2 text-xs text-slate-500">Closing a year after the CA signs off arrives with Phase 12.</p>
+        <p className="mt-2 text-xs text-slate-500">A year is closed under <Link href="/admin/year-end" className="text-sky-700 underline">More → Year end</Link>.</p>
       </div>
     </div>
   );
