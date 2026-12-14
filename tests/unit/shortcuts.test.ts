@@ -47,11 +47,11 @@ describe("shortcut keys", () => {
   it("in the Simple portal every entry key opens its line on the Entry page", () => {
     const list = allowedShortcuts(EVERYTHING, { isAdmin: true, mode: "simple" });
     const go = (code: string, key: string) => matchShortcut(list, ev(code, key), false)?.href;
-    expect(go("KeyD", "d")).toBe("/entry?mode=deposit");
+    expect(go("KeyD", "d")).toBe("/entry?mode=in");
     expect(go("KeyS", "s")).toBe("/entry?mode=sale");
     expect(go("KeyH", "h")).toBe("/entry?mode=purchase");
-    expect(go("KeyR", "r")).toBe("/entry?mode=receive");
-    expect(go("KeyP", "p")).toBe("/entry?mode=pay");
+    expect(go("KeyR", "r")).toBe("/entry?mode=in");
+    expect(go("KeyP", "p")).toBe("/entry?mode=out");
     expect(go("KeyE", "e")).toBe("/entry?mode=expense");
     expect(go("KeyT", "t")).toBe("/entry?mode=move");
   });

@@ -44,8 +44,8 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
         actions={
           <span className="flex flex-wrap gap-2">
             {perms.has("report.view") && <LinkButton href={`/reports/partyledger?party=${party.id}&from=2000-01-01`} icon="fa-file-invoice" variant="ghost">Statement</LinkButton>}
-            {perms.has("voucher.create") && <LinkButton href={`/entry?mode=receive&party=${party.id}`} icon="fa-inbox" variant="ghost">Receive</LinkButton>}
-            {perms.has("voucher.create") && <LinkButton href={`/entry?mode=pay&party=${party.id}`} icon="fa-up-long" variant="ghost">Pay</LinkButton>}
+            {perms.has("voucher.create") && <LinkButton href={`/entry?mode=in&party=${party.id}`} icon="fa-down-long" variant="ghost">In</LinkButton>}
+            {perms.has("voucher.create") && <LinkButton href={`/entry?mode=out&party=${party.id}`} icon="fa-up-long" variant="ghost">Out</LinkButton>}
             {perms.has("party.manage") && <LinkButton href={`/parties/${party.id}/edit`} icon="fa-pen" variant="ghost">Edit</LinkButton>}
           </span>
         }

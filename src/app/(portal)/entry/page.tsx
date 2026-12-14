@@ -27,8 +27,10 @@ export default async function EntryPage({ searchParams }: PageProps<"/entry">) {
   const company = await getCompanyInfo(s);
   const sp = await searchParams;
   // The multi-currency desk (TradeForm) is the entry line. The old form is kept for Expense only.
-  const tabs: TradeTab[] = ["deposit", "exchange", "purchase", "sale", "receive", "pay", "move"];
-  const tab: TradeTab = tabs.find((k) => k === sp.mode) ?? "deposit";
+  // three tabs — In · Out · Exchange — and Cash ⇄ Bank; the older mode names still open the right one
+  const tabOf: Record<string, TradeTab> = { in: "in", deposit: "in", receive: "in", out: "out", pay: "out", exchange: "exchange", purchase: "exchange", sale: "exchange", move: "move" };
+  const tab: TradeTab = tabOf[String(sp.mode ?? "")] ?? "in";
+  const preset = sp.mode === "purchase" || sp.mode === "sale" ? sp.mode : undefined;
   const expense = sp.mode === "expense";
   const mode: LineKind = "expense";
   // ?party=<id> or ?due=<id>:<currency> — Home's to-do opens the line with the party chosen
@@ -76,7 +78,7 @@ export default async function EntryPage({ searchParams }: PageProps<"/entry">) {
     <div className="space-y-4">
       {canEnter && isToday && !expense && opts ? (
         <Card>
-          <TradeForm key={`${tab}${pre ?? ""}`} tab={tab} preParty={pre && /^\d+$/.test(pre) ? pre : undefined} opts={opts} today={today} />
+          <TradeForm key={`${tab}${preset ?? ""}${pre ?? ""}`} tab={tab} preset={preset} preParty={pre && /^\d+$/.test(pre) ? pre : undefined} opts={opts} today={today} />
         </Card>
       ) : canEnter && isToday ? (
         <Card>

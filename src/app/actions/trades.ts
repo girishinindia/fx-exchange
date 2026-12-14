@@ -21,14 +21,15 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date");
 const Trade = z.object({
   partyId: z.coerce.number().int().positive("Choose the party"),
   date,
-  kind: z.enum(["DEPOSIT", "WITHDRAWAL", "EXCHANGE", "PURCHASE", "SALE", "RECEIPT", "PAYMENT"]),
+  // left out by the entry page: the database names the entry from what was received and given
+  kind: z.enum(["DEPOSIT", "WITHDRAWAL", "EXCHANGE", "PURCHASE", "SALE", "RECEIPT", "PAYMENT"]).optional(),
   inCurrency: cur, inAmount: amt("Received"), inVia: via, inRate: optRate, inPerBase: optRate,
   outCurrency: cur, outAmount: amt("Given"), outVia: via, outRate: optRate, outPerBase: optRate,
   referenceNo: optText(60), narration: optText(300), clientRef: optText(80),
 });
 
 const inputOf = (d: z.infer<typeof Trade>): TradeInput => ({
-  partyId: d.partyId, date: d.date, kind: d.kind as TradeKind,
+  partyId: d.partyId, date: d.date, kind: (d.kind as TradeKind | undefined) ?? null,
   in: { currency: d.inCurrency, amount: d.inAmount, via: d.inVia as Via, rate: d.inRate, perBase: d.inPerBase },
   out: { currency: d.outCurrency, amount: d.outAmount, via: d.outVia as Via, rate: d.outRate, perBase: d.outPerBase },
   referenceNo: d.referenceNo, narration: d.narration, clientRef: d.clientRef,

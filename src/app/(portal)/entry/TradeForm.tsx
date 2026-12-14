@@ -14,22 +14,22 @@ import type { EntryOptions } from "@/server/services/trades";
  * The entry line of the multi-currency desk. Every entry has two sides — what we received and
  * what we gave — and each side is Cash, Bank or "later" (the party's account):
  *
- *   Deposit / Receive   money in, against the party's account
- *   Pay                 money out, against the party's account
- *   Exchange            one currency in, another out
- *   Purchase            currency in, paid for later (or now)
- *   Sale                currency out, paid for later (or now)
- *   Cash ⇄ Bank         the same currency between its two pockets
+ *   In         money in, against the party's account (a deposit, or a receipt when the party owed it)
+ *   Out        money out, against the party's account
+ *   Exchange   one currency in, another out — both now, or one side "later" (a purchase or a sale on credit)
+ *   Cash ⇄ Bank   the same currency between its two pockets
  *
  * Every rate is typed for this entry and never remembered. The figures under the form come
  * from the database (ex.fn_trade_calc), so the cost and the profit shown are what will post.
  */
 
-export type TradeTab = "deposit" | "exchange" | "purchase" | "sale" | "receive" | "pay" | "move";
+/** In (a party gives us money) · Out (we give a party money) · Exchange (one currency for another; a side left "Later"
+ *  makes it a purchase or a sale on credit) · move (Cash ⇄ Bank). The database names each entry itself. */
+export type TradeTab = "in" | "out" | "exchange" | "move";
 type Via = "CASH" | "BANK" | "ACCOUNT";
 type Dir = "unit" | "base";     // unit: 1 EUR = x USD ·  base: 1 USD = x CNY
 
-type Props = { tab: TradeTab; preParty?: string; opts: EntryOptions; today: string };
+type Props = { tab: TradeTab; preset?: "purchase" | "sale"; preParty?: string; opts: EntryOptions; today: string };
 type Shared = Props & { onSaved: (m: string) => void; onFailed: () => void };
 
 const num = (v: string) => { const n = Number(String(v).replace(/,/g, "")); return Number.isFinite(n) ? n : 0; };
@@ -224,10 +224,10 @@ const SaveBar = ({ pending, label }: { pending: boolean; label: string }) => (
 );
 
 /* ---------------------------------------------------------------------------------------------
- * Deposit · Receive · Pay — one currency, in or out, against the party's account
+ * In · Out — one currency, in or out, against the party's account
  * ------------------------------------------------------------------------------------------- */
 function OneSided(p: Shared) {
-  const out = p.tab === "pay";
+  const out = p.tab === "out";
   const base = p.opts.base;
   const [state, onSubmit, pending] = useFormAction<ActionState>(postTradeAction, {});
   useSaved(state, p);
@@ -241,17 +241,18 @@ function OneSided(p: Shared) {
   const bal = num(p.opts.balances.find((b) => b.partyId === partyId && b.currency === cur)?.fx ?? "0");
   const settles = out ? bal < 0 && num(amount) <= -bal : bal > 0 && num(amount) <= bal;
   const needRate = cur !== base && !settles;
-  const kind = p.tab === "deposit" ? "DEPOSIT" : p.tab === "receive" ? "RECEIPT" : "PAYMENT";
+  // no kind is sent: the database calls money in a Receipt when the party owed it and a Deposit otherwise
   const rateField = rate && cur !== base ? (dir === "unit" ? { rate } : { perBase: rate }) : {};
   const inLeg = out ? { via: "ACCOUNT" } : { via, ...rateField };
   const outLeg = out ? { via, ...rateField } : { via: "ACCOUNT" };
   const hidden: Record<string, string> = {
-    partyId, kind, inCurrency: cur, inAmount: amount, inVia: inLeg.via, inRate: ("rate" in inLeg && inLeg.rate) || "", inPerBase: ("perBase" in inLeg && inLeg.perBase) || "",
+    partyId, inCurrency: cur, inAmount: amount, inVia: inLeg.via, inRate: ("rate" in inLeg && inLeg.rate) || "", inPerBase: ("perBase" in inLeg && inLeg.perBase) || "",
     outCurrency: cur, outAmount: amount, outVia: outLeg.via, outRate: ("rate" in outLeg && outLeg.rate) || "", outPerBase: ("perBase" in outLeg && outLeg.perBase) || "",
   };
   const ready = !!partyId && num(amount) > 0 && (!needRate || num(rate) > 0);
   const pv = usePreview({ ...hidden, date: p.today }, ready);
-  const words = { deposit: ["Received in", "Save deposit"], receive: ["Received in", "Save receipt"], pay: ["Paid from", "Save payment"] }[p.tab as "deposit" | "receive" | "pay"];
+  const owes = !out && bal > 0;
+  const words = out ? ["Paid from", "Save payment"] : ["Received in", owes ? "Save receipt" : "Save deposit"];
   return (
     <form onSubmit={(e) => { stamp(e); onSubmit(e); }} className="space-y-3">
       {Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
@@ -282,13 +283,14 @@ function OneSided(p: Shared) {
 }
 
 /* ---------------------------------------------------------------------------------------------
- * Exchange · Purchase · Sale — one currency in, another out
+ * Exchange — one currency in, another out. Either side may be "Later": then it is a purchase or a sale on credit.
  * ------------------------------------------------------------------------------------------- */
 function TwoSided(p: Shared) {
   const base = p.opts.base;
   const other = p.opts.currencies.find((c) => c !== base) ?? base;
   const third = p.opts.currencies.find((c) => c !== base && c !== other) ?? base;
-  const init = { exchange: { ic: other, oc: third, iv: "CASH", ov: "CASH" }, purchase: { ic: other, oc: base, iv: "BANK", ov: "ACCOUNT" }, sale: { ic: base, oc: other, iv: "ACCOUNT", ov: "BANK" } }[p.tab as "exchange" | "purchase" | "sale"];
+  // ?mode=purchase / ?mode=sale (old links, the S and H keys) only choose what the form starts with
+  const init = { exchange: { ic: other, oc: third, iv: "CASH", ov: "CASH" }, purchase: { ic: other, oc: base, iv: "BANK", ov: "ACCOUNT" }, sale: { ic: base, oc: other, iv: "ACCOUNT", ov: "BANK" } }[p.preset ?? "exchange"];
   const [state, onSubmit, pending] = useFormAction<ActionState>(postTradeAction, {});
   useSaved(state, p);
   const [partyId, setPartyId] = useState(p.preParty ?? "");
@@ -303,7 +305,7 @@ function TwoSided(p: Shared) {
   const [inDir, setInDir] = useDir(inCur);
   const [outDir, setOutDir] = useDir(outCur);
   // the side whose amount is typed; the other side's amount follows from the two rates until it is typed too
-  const lead: "in" | "out" = p.tab === "sale" ? "out" : "in";
+  const [lead, setLead] = useState<"in" | "out">(p.preset === "sale" ? "out" : "in");
   const [manual, setManual] = useState(false);
 
   const leadVal = lead === "in" ? valueOf(num(inAmt), inCur, base, num(inRate), inDir) : valueOf(num(outAmt), outCur, base, num(outRate), outDir);
@@ -318,9 +320,10 @@ function TwoSided(p: Shared) {
   const outAmount = lead === "in" && !manual ? follow : outAmt;
   const cross = num(inAmount) > 0 && num(outAmount) > 0 ? num(outAmount) / num(inAmount) : 0;
 
-  const kind = p.tab === "exchange" ? "EXCHANGE" : p.tab === "purchase" ? "PURCHASE" : "SALE";
+  // what it will be saved as — the same rule the database applies
+  const naming = outVia === "ACCOUNT" && inVia !== "ACCOUNT" ? "purchase" : inVia === "ACCOUNT" && outVia !== "ACCOUNT" ? "sale" : "exchange";
   const hidden: Record<string, string> = {
-    partyId, kind,
+    partyId,
     inCurrency: inCur, inAmount, inVia, inRate: inCur !== base && inDir === "unit" ? inRate : "", inPerBase: inCur !== base && inDir === "base" ? inRate : "",
     outCurrency: outCur, outAmount, outVia, outRate: outCur !== base && outDir === "unit" ? outRate : "", outPerBase: outCur !== base && outDir === "base" ? outRate : "",
   };
@@ -344,7 +347,11 @@ function TwoSided(p: Shared) {
           </label>
           <label className="block"><Label>Amount{!isLead && !manual ? " (worked out)" : ""}</Label>
             <input inputMode="decimal" autoComplete="off" value={amount} placeholder="0.00" className={cn(fieldCls, numCls)}
-              onChange={(e) => { if (isIn) setInAmt(e.target.value); else setOutAmt(e.target.value); if (!isLead) setManual(true); }} />
+              onChange={(e) => {
+                if (isIn) setInAmt(e.target.value); else setOutAmt(e.target.value);
+                // typing the other amount first makes that side the one typed; typing it second fixes both by hand
+                if (!isLead) { if (num(isIn ? outAmt : inAmt) > 0) setManual(true); else { setLead(which); setManual(false); } }
+              }} />
           </label>
         </div>
         <div><Label>{isIn ? "Received in" : "Given from"}</Label><Seg value={via} onChange={setVia} options={VIA_ALL} /></div>
@@ -369,7 +376,7 @@ function TwoSided(p: Shared) {
       <CommonRows today={p.today} />
       <PreviewStrip pv={pv} outCur={outCur} outVia={outVia} outDir={outDir} />
       <Err state={state} />
-      <SaveBar pending={pending} label={`Save ${p.tab}`} />
+      <SaveBar pending={pending} label={`Save ${naming}`} />
     </form>
   );
 }
@@ -401,13 +408,9 @@ function MoveLine(p: Shared) {
 }
 
 const TABS: Array<{ k: TradeTab; label: string; sub: string; icon: string; on: string }> = [
-  { k: "deposit", label: "Deposit", sub: "party gives, we keep", icon: "fa-down-long", on: "bg-emerald-600" },
-  { k: "exchange", label: "Exchange", sub: "one currency for another", icon: "fa-right-left", on: "bg-sky-600" },
-  { k: "purchase", label: "Purchase", sub: "buy from a supplier", icon: "fa-cart-shopping", on: "bg-teal-600" },
-  { k: "sale", label: "Sale", sub: "sell to a party", icon: "fa-tags", on: "bg-amber-600" },
-  { k: "receive", label: "Receive", sub: "a party pays us", icon: "fa-inbox", on: "bg-indigo-600" },
-  { k: "pay", label: "Pay", sub: "we pay a party", icon: "fa-up-long", on: "bg-rose-600" },
-  { k: "move", label: "Cash ⇄ Bank", sub: "same currency", icon: "fa-building-columns", on: "bg-slate-700" },
+  { k: "in", label: "In", sub: "a party gives us money", icon: "fa-down-long", on: "bg-emerald-600" },
+  { k: "out", label: "Out", sub: "we give a party money", icon: "fa-up-long", on: "bg-rose-600" },
+  { k: "exchange", label: "Exchange", sub: "one currency for another · buy · sell", icon: "fa-right-left", on: "bg-sky-600" },
 ];
 
 export function TradeForm(p: Props) {
@@ -426,21 +429,25 @@ export function TradeForm(p: Props) {
         <div className="flex min-w-0 flex-1 overflow-hidden rounded-xl border border-slate-200 text-center text-sm font-bold">
           {TABS.map((t) => (
             <button key={t.k} type="button" onClick={() => { setTab(t.k); setFlash(null); setFresh((n) => n + 1); }}
-              className={cn("flex-1 px-1 py-2", tab === t.k ? `${t.on} text-white` : "bg-white text-slate-600 hover:bg-slate-50")}>
+              className={cn("flex-1 px-1 py-2.5 text-base", tab === t.k ? `${t.on} text-white` : "bg-white text-slate-600 hover:bg-slate-50")}>
               <Icon name={t.icon} className="mr-1" />{t.label}
               <span className={cn("hidden text-[10px] font-normal lg:block", tab === t.k ? "text-white/80" : "text-slate-400")}>{t.sub}</span>
             </button>
           ))}
         </div>
-        <Link href="/entry?mode=expense" className="grid place-items-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-600 hover:bg-slate-50">
-          <span><Icon name="fa-receipt" className="mr-1" />Expense</span>
-        </Link>
+        <div className="flex flex-col justify-center gap-1 text-xs font-semibold">
+          <button type="button" onClick={() => { setTab("move"); setFlash(null); setFresh((n) => n + 1); }}
+            className={cn("rounded-lg px-2 py-0.5 text-left", tab === "move" ? "bg-slate-700 text-white" : "text-sky-700 hover:underline")}>
+            <Icon name="fa-building-columns" className="mr-1" />Cash ⇄ Bank
+          </button>
+          <Link href="/entry?mode=expense" className="rounded-lg px-2 py-0.5 text-sky-700 hover:underline"><Icon name="fa-receipt" className="mr-1" />Expense</Link>
+        </div>
       </div>
 
       {flash && <Note tone="emerald" icon="fa-circle-check">{flash}</Note>}
 
-      {(tab === "deposit" || tab === "receive" || tab === "pay") && <OneSided key={key} {...shared} />}
-      {(tab === "exchange" || tab === "purchase" || tab === "sale") && <TwoSided key={key} {...shared} />}
+      {(tab === "in" || tab === "out") && <OneSided key={key} {...shared} />}
+      {tab === "exchange" && <TwoSided key={key} {...shared} />}
       {tab === "move" && <MoveLine key={key} {...shared} />}
 
       <p className="hidden text-right text-xs text-slate-400 sm:block">
