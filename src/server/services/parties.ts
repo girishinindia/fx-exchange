@@ -50,10 +50,14 @@ export async function listParties(s: Session, f: PartyFilter = {}): Promise<{ ro
     const rows = await tx<PartyRow[]>`
       select p.id, p.party_code, p.full_name, p.party_form, p.is_depositor, p.is_client, p.phone, p.email, p.city,
              p.gstin, p.is_active, p.id_proof_type, p.id_proof_number, p.address, p.nationality, p.notes,
-             coalesce((select sum(b.balance_inr) from ex.v_party_balance b
-                        where b.party_id = p.id and b.account_group = 'RECEIVABLE'), 0)::text as receivable_inr,
-             coalesce((select -sum(b.balance_inr) from ex.v_party_balance b
-                        where b.party_id = p.id and b.account_group in ('PAYABLE','CURRENCY_PAYABLE')), 0)::text as payable_inr
+             (coalesce((select sum(b.balance_inr) from ex.v_party_balance b
+                        where b.party_id = p.id and b.account_group = 'RECEIVABLE'), 0)
+               + coalesce((select sum(c.book_value) from ex.v_party_currency_balance c
+                            where c.party_id = p.id and c.book_value > 0), 0))::text as receivable_inr,
+             (coalesce((select -sum(b.balance_inr) from ex.v_party_balance b
+                        where b.party_id = p.id and b.account_group in ('PAYABLE','CURRENCY_PAYABLE')), 0)
+               + coalesce((select -sum(c.book_value) from ex.v_party_currency_balance c
+                            where c.party_id = p.id and c.book_value < 0), 0))::text as payable_inr
         from ex.party p
        where ${where}
        order by p.is_active desc, p.full_name

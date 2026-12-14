@@ -32,11 +32,12 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
     ? await withTenant(await tenantOf(s), (tx) => tx<{ code: string }[]>`select trim(currency_code) as code from ex.company_currency where not is_base order by display_order, currency_code`)
     : [];
   // A statement is about one party, so the picker is the report's main control, not a filter.
-  const partyKind = def.params.includes("party") ? (report.startsWith("depositor") ? "DEPOSITOR" : "CLIENT") : null;  // clientstatement → CLIENT
+  // partyledger is about any party at all; the two older statements keep to their own kind
+  const partyKind = def.params.includes("party") ? (report === "partyledger" ? "ANY" : report.startsWith("depositor") ? "DEPOSITOR" : "CLIENT") : null;
   const parties = partyKind
     ? await withTenant(await tenantOf(s), (tx) => tx<{ id: string; full_name: string; party_code: string }[]>`
         select id, full_name, party_code from ex.party
-         where is_active and (${partyKind} = 'DEPOSITOR' and is_depositor or ${partyKind} = 'CLIENT' and is_client)
+         where is_active and (${partyKind} = 'ANY' or ${partyKind} = 'DEPOSITOR' and is_depositor or ${partyKind} = 'CLIENT' and is_client)
          order by full_name`)
     : [];
   const sel = "mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm";
@@ -69,7 +70,7 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
                 <select name="cur" defaultValue={p!.cur ?? ""} className={sel}><option value="">All</option>{currencies.map((c) => <option key={c.code} value={c.code}>{c.code}</option>)}</select></label>
             )}
             {def.params.includes("party") && (
-              <label className="block w-64"><span className="text-xs font-medium text-slate-500">{partyKind === "DEPOSITOR" ? "Depositor" : "Client"}</span>
+              <label className="block w-64"><span className="text-xs font-medium text-slate-500">{partyKind === "ANY" ? "Party" : partyKind === "DEPOSITOR" ? "Depositor" : "Client"}</span>
                 <select name="party" defaultValue={p!.party ? String(p!.party) : ""} className={sel}>
                   <option value="">Choose…</option>
                   {parties.map((x) => <option key={x.id} value={x.id}>{x.full_name} ({x.party_code})</option>)}

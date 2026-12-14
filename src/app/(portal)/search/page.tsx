@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Badge, Card, Icon, Note, PageHeader } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
-import { VOUCHER_TYPES } from "@/lib/ledger";
+import { voucherTypeLabel } from "@/lib/ledger";
 import { fmB, T } from "@/lib/book";
 import { getPermissions } from "@/lib/permissions";
 import { checkRate } from "@/lib/ratelimit";
@@ -47,7 +47,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
       {parties.length > 0 && (
         <Card title={`Parties (${parties.length > LIMIT ? `${LIMIT}+` : parties.length})`} icon="fa-users" padded={false}>
           <table className="w-full text-sm">
-            <thead className="bg-sky-50/70"><tr>{["Code", "Name", "Role", "Mobile", "Dr · owes us", "Cr · we owe"].map((h, i) => <th key={h} className={`${th} ${i >= 4 ? "text-right" : "text-left"}`}>{h}</th>)}</tr></thead>
+            <thead className="bg-sky-50/70"><tr>{["Code", "Name", "Role", "Mobile", T("Owes us (₹)"), T("We owe (₹)")].map((h, i) => <th key={h} className={`${th} ${i >= 4 ? "text-right" : "text-left"}`}>{h}</th>)}</tr></thead>
             <tbody>
               {parties.slice(0, LIMIT).map((p) => (
                 <tr key={p.id} className="border-t border-sky-50 hover:bg-sky-50/50">
@@ -73,7 +73,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
                 <tr key={v.id} className="border-t border-sky-50 hover:bg-sky-50/50">
                   <td className="px-4 py-2.5"><Link href={`/vouchers/${v.id}`} className="font-medium text-sky-700">{v.voucher_no}</Link></td>
                   <td className="px-4 py-2.5 text-slate-600">{fmtDate(v.voucher_date)}</td>
-                  <td className="px-4 py-2.5">{VOUCHER_TYPES[v.voucher_type]}</td>
+                  <td className="px-4 py-2.5">{voucherTypeLabel(v.voucher_type)}</td>
                   <td className="px-4 py-2.5">{v.party_name ?? <span className="text-slate-400">—</span>}</td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{fmB(v.total_inr)}</td>
                 </tr>

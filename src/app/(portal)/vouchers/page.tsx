@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Badge, Card, Icon, LinkButton, Note, PageHeader } from "@/components/ui";
 import { getCompanyInfo } from "@/lib/company";
 import { fmtDate, fyStartISO, todayISO } from "@/lib/format";
-import { VOUCHER_TYPES, type VoucherType } from "@/lib/ledger";
+import { VOUCHER_FILTER_TYPES, VOUCHER_TYPES, voucherTypeLabel, type VoucherType } from "@/lib/ledger";
 import { fmB, T } from "@/lib/book";
 import { getPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
@@ -24,7 +24,7 @@ export default async function VouchersPage({ searchParams }: PageProps<"/voucher
   const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string).trim() : "");
   const from = DATE.test(one("from")) ? one("from") : fyStartISO(company.fiscalYearStartMonth);
   const to = DATE.test(one("to")) ? one("to") : todayISO();
-  const type = (Object.keys(VOUCHER_TYPES) as VoucherType[]).includes(one("type") as VoucherType) ? (one("type") as VoucherType) : null;
+  const type = one("type") === "TRADE" || (Object.keys(VOUCHER_TYPES) as VoucherType[]).includes(one("type") as VoucherType) ? (one("type") as VoucherType) : null;
   const q = one("q").slice(0, 60) || null;
   const page = Math.max(1, Number(one("page")) || 1);
   const { rows, total } = await listVouchers(s, { from, to, type, q, limit: PAGE, offset: (page - 1) * PAGE });
@@ -47,7 +47,7 @@ export default async function VouchersPage({ searchParams }: PageProps<"/voucher
           <label className="block w-48"><span className="text-xs font-medium text-slate-500">Type</span>
             <select name="type" defaultValue={type ?? ""} className={sel}>
               <option value="">All types</option>
-              {Object.entries(VOUCHER_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              {VOUCHER_FILTER_TYPES.map((k) => <option key={k} value={k}>{voucherTypeLabel(k)}</option>)}
             </select>
           </label>
           <label className="block w-56"><span className="text-xs font-medium text-slate-500">Search</span><input name="q" defaultValue={q ?? ""} placeholder="No., party, narration" className={sel} /></label>
@@ -69,7 +69,7 @@ export default async function VouchersPage({ searchParams }: PageProps<"/voucher
                 <tr key={v.id} className={`border-t border-sky-50 hover:bg-sky-50/50 ${v.status === "REVERSED" ? "opacity-60" : ""}`}>
                   <td className="px-4 py-2.5"><Link href={`/vouchers/${v.id}`} className="font-medium text-sky-700">{v.voucher_no}</Link></td>
                   <td className="px-4 py-2.5 text-slate-600">{fmtDate(v.voucher_date)}</td>
-                  <td className="px-4 py-2.5"><Badge tone={v.voucher_type === "DEAL" ? "violet" : v.voucher_type === "OPENING" ? "slate" : "sky"}>{VOUCHER_TYPES[v.voucher_type]}</Badge></td>
+                  <td className="px-4 py-2.5"><Badge tone={v.voucher_type === "REVERSAL" ? "rose" : v.voucher_type === "OPENING" ? "slate" : "sky"}>{voucherTypeLabel(v.voucher_type)}</Badge></td>
                   <td className="px-4 py-2.5">{v.party_id ? <Link href={`/parties/${v.party_id}`} className="hover:text-sky-700">{v.party_name}</Link> : <span className="text-slate-400">—</span>}</td>
                   <td className="px-4 py-2.5 text-slate-600 max-w-xs truncate">{v.narration ?? v.reference_no ?? ""}</td>
                   <td className="px-4 py-2.5 text-xs tabular-nums text-slate-600">{[v.fx_move, v.cash_move].filter(Boolean).join(" · ") || <span className="text-slate-300">—</span>}</td>

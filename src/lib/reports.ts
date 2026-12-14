@@ -257,8 +257,12 @@ export const REPORTS: Record<string, ReportDef> = {
       ];
       // income sits as a credit and expense as a debit; both are shown as the positive number
       // a person expects to read, and the sign is handled once, here.
-      const income = rows.filter((r) => r.account_type === "INCOME" && paise(r.movement_inr) !== 0);
-      const expense = rows.filter((r) => r.account_type === "EXPENSE" && paise(r.movement_inr) !== 0);
+      // An account is listed on the side its balance fell: a net credit was earned, a net debit
+      // was spent. So an exchange gain reads under Earned and an exchange loss under Spent, each
+      // as a positive number, whichever kind of account the chart of accounts calls it.
+      const pl = rows.filter((r) => (r.account_type === "INCOME" || r.account_type === "EXPENSE") && paise(r.movement_inr) !== 0);
+      const income = pl.filter((r) => paise(r.movement_inr) < 0);
+      const expense = pl.filter((r) => paise(r.movement_inr) > 0);
       const earned = income.reduce((a, r) => a - paise(r.movement_inr), 0);
       const spent = expense.reduce((a, r) => a + paise(r.movement_inr), 0);
       const profit = earned - spent;
@@ -275,10 +279,9 @@ export const REPORTS: Record<string, ReportDef> = {
       const margin = income.find((r) => r.code === "FX-MARGIN");
       return {
         columns, rows: out, totals,
-        chart: income.length > 1 ? { label: "name", value: "amount", title: "Where the money came from" } : undefined,
         note: margin
-          ? T(`${fmB(rupees(-paise(margin.movement_inr)))} of the earnings is deal margin — the gap between what clients were billed and what the currency cost.`)
-          : "No deal margin in this period.",
+          ? T(`${fmB(rupees(-paise(margin.movement_inr)))} of the earnings is profit on currency that went out — what it fetched, less what it cost.`)
+          : "No profit on currency in this period.",
       };
     },
   },
@@ -533,17 +536,23 @@ export const REPORTS: Record<string, ReportDef> = {
                case when l.is_opening then 'Opening balance' when l.voucher_type = 'REVERSAL' then 'Reversal'
                     else initcap(coalesce(l.kind, l.voucher_type)) end
                  || case when l.status = 'REVERSED' then ' (reversed)' else '' end as what,
-               l.debit_fx, l.credit_fx, l.balance_fx
+               l.debit_fx, l.credit_fx
           from ex.v_party_currency_ledger l
+          join ex.voucher v on v.id = l.voucher_id
+          left join ex.voucher o on o.id = v.reversal_of
          where l.party_id = ${p.party} and l.voucher_date <= ${p.to}::date
-         order by l.currency_code, l.voucher_date, l.voucher_id`) as unknown as Record<string, string | null>[];
+         -- a reversal is listed straight after the entry it cancels, whatever day it was made,
+         -- so the running balance never carries a cancelled entry twice
+         order by l.currency_code, coalesce(o.voucher_date, l.voucher_date), coalesce(o.id, l.voucher_id), (v.reversal_of is not null), l.voucher_id`) as unknown as Record<string, string | null>[];
+      const run = new Map<string, number>();
       const out: Row[] = rows.map((r) => {
-        const b = Number(r.balance_fx);
+        const b = Math.round(((run.get(String(r.currency)) ?? 0) + Number(r.debit_fx ?? 0) - Number(r.credit_fx ?? 0)) * 10000) / 10000;
+        run.set(String(r.currency), b);
         return { currency: r.currency, date: r.date, voucher: String(r.voucher_no).split("/").slice(-2).join("/"), what: r.what,
           debit: r.debit_fx ? Number(r.debit_fx).toFixed(2) : null, credit: r.credit_fx ? Number(r.credit_fx).toFixed(2) : null,
           balance: Math.abs(b).toFixed(2), side: b > 0 ? "owes us" : b < 0 ? "we owe" : "settled" };
       });
-      return { columns, rows: out, totals: null, note: "From the first entry to the closing date. Each currency keeps its own running balance." };
+      return { columns, rows: out, totals: null, note: "From the first entry to the closing date. Each currency keeps its own running balance. A cancelled entry is followed at once by its reversal." };
     },
   },
 

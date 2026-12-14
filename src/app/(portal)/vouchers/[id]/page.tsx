@@ -7,7 +7,7 @@ import { Badge, Card, Icon, Note, PageHeader } from "@/components/ui";
 import { reverseVoucherAction } from "@/app/actions/yearend";
 import { getPermissions } from "@/lib/permissions";
 import { fmtDate, fmtTime } from "@/lib/format";
-import { VOUCHER_TYPES } from "@/lib/ledger";
+import { voucherTypeLabel } from "@/lib/ledger";
 import { fmB, T, qt } from "@/lib/book";
 import { formatQty } from "@/lib/money";
 import { requireSession } from "@/lib/session";
@@ -32,7 +32,7 @@ export default async function VoucherPage({ params }: PageProps<"/vouchers/[id]"
       <PageHeader
         title={v.voucher_no}
         crumbs={["Ledger", "Vouchers"]}
-        subtitle={<>{VOUCHER_TYPES[v.voucher_type]} · {fmtDate(v.voucher_date)} {v.party_name ? <>· <Link href={`/parties/${v.party_id}`} className="text-sky-700">{v.party_name}</Link></> : null} {v.status === "REVERSED" && <Badge tone="rose">Reversed</Badge>}</>}
+        subtitle={<>{voucherTypeLabel(v.voucher_type)} · {fmtDate(v.voucher_date)} {v.party_name ? <>· <Link href={`/parties/${v.party_id}`} className="text-sky-700">{v.party_name}</Link></> : null} {v.status === "REVERSED" && <Badge tone="rose">Reversed</Badge>}</>}
         actions={canReverse && (
           <ModalButton label="Reverse" icon="fa-rotate-left" variant="secondary" title={`Reverse ${v.voucher_no}`}>
             <ReasonForm

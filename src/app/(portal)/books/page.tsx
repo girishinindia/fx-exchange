@@ -135,10 +135,10 @@ export default async function BooksPage({ searchParams }: PageProps<"/books">) {
               </tr></thead>
               <tbody>
                 {trades.map((t) => (
-                  <tr key={t.id} className={`border-t border-sky-50 ${t.status === "REVERSED" ? "text-slate-400 line-through" : ""}`}>
+                  <tr key={t.id} className={`border-t border-sky-50 ${t.status === "REVERSED" ? "text-slate-400" : ""}`}>
                     <td className="px-4 py-2 text-slate-600">{fmtDate(t.date)}</td>
                     <td className="px-3 py-2"><Link href={`/vouchers/${t.voucherId}`} className="font-medium text-sky-700">{t.voucherNo.split("/").slice(-2).join("/")}</Link></td>
-                    <td className="px-3 py-2">{t.kind.charAt(0) + t.kind.slice(1).toLowerCase()}</td>
+                    <td className="px-3 py-2">{t.kind.charAt(0) + t.kind.slice(1).toLowerCase()}{t.status === "REVERSED" && <span className="ml-1 inline-block no-underline">(reversed)</span>}</td>
                     <td className="px-3 py-2">{t.party}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{formatQty(t.inAmount)} {t.inCurrency} <span className="text-[11px] text-slate-400">{viaWord(t.inVia)}</span></td>
                     <td className="px-3 py-2 text-right tabular-nums">{formatQty(t.outAmount)} {t.outCurrency} <span className="text-[11px] text-slate-400">{viaWord(t.outVia)}</span></td>

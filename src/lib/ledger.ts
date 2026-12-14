@@ -13,6 +13,10 @@ export const VOUCHER_TYPES = {
   REVALUATION: "Revaluation",
 } as const;
 export type VoucherType = keyof typeof VOUCHER_TYPES;
+/** What a voucher is called on a screen. TRADE is the Entry page (In, Out, Exchange); it is never typed in by hand, so it is not a VoucherType. */
+export const voucherTypeLabel = (t: string): string => (t === "TRADE" ? "Entry" : (VOUCHER_TYPES as Record<string, string>)[t] ?? t.charAt(0) + t.slice(1).toLowerCase());
+/** The types the list can be filtered by — what the desk posts today. */
+export const VOUCHER_FILTER_TYPES = ["TRADE", "OPENING", "EXPENSE", "JOURNAL", "REVERSAL", "REVALUATION"] as const;
 export const VOUCHER_TYPE_LIST = Object.keys(VOUCHER_TYPES) as VoucherType[];
 
 export const ACCOUNT_TYPES = { ASSET: "Assets", LIABILITY: "Liabilities", EQUITY: "Capital", INCOME: "Income", EXPENSE: "Expenses" } as const;

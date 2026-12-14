@@ -82,7 +82,7 @@ export default async function EntryPage({ searchParams }: PageProps<"/entry">) {
         </Card>
       ) : canEnter && isToday ? (
         <Card>
-          <p className="mb-3 text-sm"><Link href="/entry" className="font-semibold text-sky-700 underline">← Back to Deposit · Exchange · Purchase · Sale</Link></p>
+          <p className="mb-3 text-sm"><Link href="/entry" className="font-semibold text-sky-700 underline">← Back to In · Out · Exchange</Link></p>
           <EntryForm key={`${mode}${walkInFirst ? "-walk-in" : ""}${pre ?? ""}`} mode={mode} walkInFirst={walkInFirst} preselect={pre} parties={parties} currencies={currencies} deposits={deposits} cash={cash} expenseHeads={expenseHeads}
             clientDue={clientDue} depositorDue={depositorDue}
             base={company.baseCurrency} primary={company.primaryCurrency} today={today}

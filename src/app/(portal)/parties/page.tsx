@@ -6,7 +6,7 @@ import { getPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { listParties } from "@/server/services/parties";
 
-export const metadata: Metadata = { title: "Depositors & clients" };
+export const metadata: Metadata = { title: "People" };
 const PAGE = 50;
 
 export default async function PartiesPage({ searchParams }: PageProps<"/parties">) {
@@ -26,9 +26,9 @@ export default async function PartiesPage({ searchParams }: PageProps<"/parties"
   return (
     <>
       <PageHeader
-        title="Depositors & clients"
+        title="People"
         crumbs={["Parties"]}
-        subtitle={T("Depositors bring in currency and are owed rupees. Clients buy currency and pay rupees. A firm can be both.")}
+        subtitle="Every party the company deals with. The last two columns add up all currencies, in book value — open a party to see each currency."
         actions={
           <span className="flex flex-wrap gap-2">
             <LinkButton href="/parties/opening" icon="fa-user-clock" variant="ghost">Opening balances</LinkButton>
@@ -54,7 +54,7 @@ export default async function PartiesPage({ searchParams }: PageProps<"/parties"
       <Card padded={false}>
         <table className="w-full text-sm">
           <thead className="bg-sky-50/70">
-            <tr>{["Code", "Name", "Role", "Mobile", "Dr · owes us", "Cr · we owe"].map((h, i) => (
+            <tr>{["Code", "Name", "Role", "Mobile", T("Owes us (₹)"), T("We owe (₹)")].map((h, i) => (
               <th key={h} className={`px-4 py-2.5 text-xs font-semibold uppercase text-slate-500 ${i >= 4 ? "text-right" : "text-left"}`}>{h}</th>
             ))}</tr>
           </thead>

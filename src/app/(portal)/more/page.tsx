@@ -12,7 +12,7 @@ const WORD: Record<string, string> = {
   "/deposits": "Purchases (deposits)", "/deals": "Sales (deals)", "/payouts": "Hand-overs (currency payouts)",
   "/receipts": "Collections (receipts)", "/settlements": "Payments to depositors (settlements)",
   "/vouchers": "All entries (vouchers)", "/accounts": "Chart of accounts", "/opening": "Opening balance",
-  "/entry": "Entry — deposit, exchange, purchase, sale",
+  "/entry": "Entry — in, out, exchange",
 };
 
 /**

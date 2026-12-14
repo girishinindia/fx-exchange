@@ -352,10 +352,20 @@ export async function partyCurrencyLedger(s: Session, partyId: number): Promise<
              l.voucher_no as "voucherNo",
              case when l.is_opening then 'Opening balance' when l.voucher_type = 'REVERSAL' then 'Reversal'
                   else initcap(coalesce(l.kind, l.voucher_type)) end as label,
-             l.status, l.narration, l.debit_fx::text as debit, l.credit_fx::text as credit, l.balance_fx::text as balance,
+             l.status, l.narration, l.debit_fx::text as debit, l.credit_fx::text as credit, '0' as balance,
              l.is_opening as "isOpening"
-        from ex.v_party_currency_ledger l where l.party_id = ${partyId}
-       order by l.currency_code, l.voucher_date, l.voucher_id`;
+        from ex.v_party_currency_ledger l
+        join ex.voucher v on v.id = l.voucher_id
+        left join ex.voucher o on o.id = v.reversal_of
+       where l.party_id = ${partyId}
+       -- a reversal sits straight after the entry it cancels, so the running balance never doubles
+       order by l.currency_code, coalesce(o.voucher_date, l.voucher_date), coalesce(o.id, l.voucher_id), (v.reversal_of is not null), l.voucher_id`;
+    const run = new Map<string, number>();
+    for (const l of lines) {
+      const b = Math.round(((run.get(l.currency) ?? 0) + Number(l.debit ?? 0) - Number(l.credit ?? 0)) * 10000) / 10000;
+      run.set(l.currency, b);
+      l.balance = b.toFixed(4);
+    }
     const [o] = await tx<{ n: number }[]>`
       select count(*)::int as n from ex.voucher where client_ref like ${"party-opening:" + partyId + ":%"} and status = 'POSTED'`;
     return { balances, lines, hasOpening: o.n > 0 };
