@@ -6,7 +6,7 @@ import { fieldErrors, optText, runAction, type ActionState } from "@/lib/action"
 import { formatQty } from "@/lib/money";
 import { requireSession } from "@/lib/session";
 import {
-  calcTrade, postCompanyOpening, postDrawerTransfer, postPartyCurrencyOpening, postTrade,
+  calcTrade, postCompanyOpening, postDrawerTransfer, postPartyCurrencyOpening, postTrade, savePartyOpenings,
   type OpeningLine, type PartyOpeningLine, type TradeInput, type TradeKind, type Via,
 } from "@/server/services/trades";
 
@@ -146,5 +146,51 @@ export async function postPartyCurrencyOpeningAction(_p: ActionState, fd: FormDa
     refresh();
     revalidatePath(`/parties/${partyId}`);
     return { ok: true, message: `Opening balance posted (${tail(r.voucherNo)}).` };
+  });
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Party openings from the opening sheet, the party page and the New party form. The screen sends
+ * one JSON field, `payload`: { items: [{ partyId, date, lines }], reason?, nonce }.
+ * ------------------------------------------------------------------------------------------- */
+const numStr = (dp: number) => z.string().trim().transform((v) => v.replace(/,/g, "")).refine((v) => new RegExp(`^\\d{1,12}(\\.\\d{1,${dp}})?$`).test(v) && Number(v) > 0, "Enter a number greater than 0");
+const OpeningLineIn = z.object({
+  currency: cur, side: z.enum(["OWES_US", "WE_OWE"]), amount: numStr(4),
+  rate: numStr(12).nullish(), perBase: numStr(12).nullish(),
+});
+const OpeningDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date").nullish();
+const OpeningPayload = z.object({
+  items: z.array(z.object({ partyId: z.coerce.number().int().positive(), date: OpeningDate, lines: z.array(OpeningLineIn).max(30) })).min(1, "Nothing to save").max(300),
+  reason: z.string().trim().max(300).nullish(),
+  nonce: z.string().trim().max(60).nullish(),
+});
+const NewPartyOpeningPayload = z.object({ date: OpeningDate, lines: z.array(OpeningLineIn).min(1).max(30), nonce: z.string().trim().max(60).nullish() });
+
+/** Parses the New party form's `currencyOpening` field; null when it is absent or has no lines. */
+export async function parseNewPartyOpening(raw: unknown) {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  let j: unknown;
+  try { j = JSON.parse(raw); } catch { return null; }
+  if (!j || typeof j !== "object" || !Array.isArray((j as { lines?: unknown }).lines) || (j as { lines: unknown[] }).lines.length === 0) return null;
+  const v = NewPartyOpeningPayload.safeParse(j);
+  if (!v.success) return { error: `Opening balance — ${v.error.issues[0]?.message ?? "check the amounts and rates"}` } as const;
+  return { data: v.data } as const;
+}
+
+export async function savePartyOpeningsAction(_p: ActionState, fd: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await requireSession();
+    let j: unknown;
+    try { j = JSON.parse(String(fd.get("payload") ?? "")); } catch { return { error: "Nothing to save." }; }
+    const v = OpeningPayload.safeParse(j);
+    if (!v.success) return { error: v.error.issues[0]?.message ?? "Check the amounts and rates." };
+    const saved = await savePartyOpenings(s, { items: v.data.items.map((i) => ({ partyId: i.partyId, date: i.date ?? null, lines: i.lines })), reason: v.data.reason ?? null, nonce: v.data.nonce ?? null });
+    refresh();
+    revalidatePath("/parties/opening");
+    for (const r of saved) revalidatePath(`/parties/${r.partyId}`);
+    const posted = saved.filter((r) => !r.removed && !r.changed).length, changed = saved.filter((r) => r.changed && !r.removed).length, removed = saved.filter((r) => r.removed).length;
+    const parts = [posted && `${posted} posted`, changed && `${changed} changed`, removed && `${removed} removed`].filter(Boolean);
+    const only = saved.length === 1 && saved[0].voucherNo ? ` (${tail(saved[0].voucherNo)})` : "";
+    return { ok: true, message: `Opening balance: ${parts.join(", ") || "already saved"}${only}.` };
   });
 }

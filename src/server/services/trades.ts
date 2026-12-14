@@ -1,7 +1,10 @@
 import "server-only";
 import { withTenant } from "@/lib/db";
-import { assertPermission } from "@/lib/permissions";
+import { RuleError } from "@/lib/action";
+import { assertPermission, getPermissions } from "@/lib/permissions";
 import { tenantOf, type Session } from "@/lib/session";
+import { insertParty } from "@/server/party-opening-core";
+import type { PartyInput } from "@/server/services/parties";
 
 /**
  * The multi-currency desk (migration 0029).
@@ -105,6 +108,140 @@ export async function postPartyCurrencyOpening(s: Session, v: { partyId: number;
       party_id: v.partyId, date: v.date ?? null, nonce: v.nonce ?? null,
       lines: v.lines.map((l) => ({ currency: l.currency, amount: l.amount, side: l.side, rate: l.rate || null, per_base: l.perBase || null })) } as never)}) as r`;
     return { voucherId: String(r.r.id), voucherNo: String(r.r.voucher_no) };
+  });
+}
+
+// ------------------------------------------------------------------ party openings, one or many
+type Tx = Parameters<Parameters<typeof withTenant>[1]>[0];
+
+/** A party's posted opening, read back from its voucher: one line per currency. */
+export type PostedOpening = { voucherId: string; voucherNo: string; date: string; lines: Array<{ currency: string; side: "OWES_US" | "WE_OWE"; amount: string; rate: string | null }> };
+export type OpeningItem = { partyId: number; date?: string | null; lines: PartyOpeningLine[] };
+export type SavedOpening = { partyId: string; voucherNo: string | null; changed: boolean; removed: boolean; duplicate: boolean };
+
+const openingRef = (partyId: number | string) => `party-opening:${partyId}:%`;
+
+async function postedOpenings(tx: Tx, partyId?: number): Promise<Map<string, PostedOpening>> {
+  const rows = await tx<{ party_id: string; voucher_id: string; voucher_no: string; date: string; currency: string; dc: string; fx: string; rate: string | null }[]>`
+    select l.party_id::text as party_id, v.id::text as voucher_id, v.voucher_no, to_char(v.voucher_date, 'YYYY-MM-DD') as date,
+           trim(l.currency_code) as currency, l.dc, trim(trailing '.' from trim(trailing '0' from l.fx_amount::text)) as fx,
+           trim(trailing '.' from trim(trailing '0' from l.manual_rate::text)) as rate
+      from ex.voucher v
+      join ex.voucher_line l on l.voucher_id = v.id
+      join ex.account a on a.id = l.account_id and a.account_group = 'PARTY'
+     where v.client_ref like 'party-opening:%' and v.status = 'POSTED'
+       and (${partyId ?? null}::bigint is null or l.party_id = ${partyId ?? null})
+     order by v.id, l.id`;
+  const out = new Map<string, PostedOpening>();
+  for (const r of rows) {
+    const o = out.get(r.party_id) ?? { voucherId: r.voucher_id, voucherNo: r.voucher_no, date: r.date, lines: [] };
+    o.lines.push({ currency: r.currency, side: r.dc === "D" ? "OWES_US" : "WE_OWE", amount: r.fx, rate: r.rate });
+    out.set(r.party_id, o);
+  }
+  return out;
+}
+
+/**
+ * A currency a line names that the company has not switched on yet is switched on here, with its
+ * Cash and Bank accounts — but only for someone who may manage currencies.
+ */
+async function ensureCurrencies(tx: Tx, s: Session, codes: string[]) {
+  const want = [...new Set(codes.map((c) => c.trim().toUpperCase()))];
+  if (want.length === 0) return;
+  const have = new Set((await tx<{ code: string }[]>`select trim(currency_code) as code from ex.company_currency where is_active`).map((r) => r.code));
+  const missing = want.filter((c) => !have.has(c));
+  if (missing.length === 0) return;
+  if (!(await getPermissions(s)).has("currency.manage")) {
+    throw new RuleError(`${missing.join(", ")} is not switched on for this company. An Administrator can switch it on under More → Currencies.`);
+  }
+  for (const code of missing) {
+    const [m] = await tx<{ code: string }[]>`select code from ex.currency_master where code = ${code} and is_active`;
+    if (!m) throw new RuleError(`${code} is not a currency FX Desk knows.`);
+    await tx`
+      insert into ex.company_currency (currency_code, display_order, is_active) values (${code}, 50, true)
+      on conflict (company_id, currency_code) do update set is_active = true`;
+  }
+  await tx`select ex.fn_seed_multi_currency()`;
+}
+
+/**
+ * One party's opening, inside a transaction that is already open.
+ *   no opening yet        → it is posted
+ *   an opening is posted  → that voucher is reversed with `reason` and the new one posted in its place;
+ *                           with no lines, it is only reversed (the party had no opening after all)
+ * The same nonce sent again changes nothing and returns what the first press made.
+ */
+async function saveOpeningTx(tx: Tx, item: OpeningItem, reason: string | null, nonce: string | null): Promise<SavedOpening> {
+  const [old] = await tx<{ id: string; voucher_no: string; client_ref: string }[]>`
+    select id::text as id, voucher_no, client_ref from ex.voucher where client_ref like ${openingRef(item.partyId)} and status = 'POSTED' order by id desc limit 1`;
+  const ref = nonce ? `${nonce}-${item.partyId}` : null;
+  if (old && ref && old.client_ref.endsWith(`:${ref}`)) return { partyId: String(item.partyId), voucherNo: old.voucher_no, changed: false, removed: false, duplicate: true };
+  if (old) {
+    if (!reason || reason.trim().length < 3) throw new RuleError("Say why the opening balance is being changed.");
+    await tx`select ex.fn_reverse_voucher(${old.id}, ${reason.trim()})`;
+  }
+  if (item.lines.length === 0) {
+    if (!old) throw new RuleError("Enter at least one amount.");
+    return { partyId: String(item.partyId), voucherNo: null, changed: true, removed: true, duplicate: false };
+  }
+  const [r] = await tx<{ r: Raw }[]>`select ex.fn_post_party_opening(${tx.json({
+    party_id: item.partyId, date: item.date ?? null, nonce: ref,
+    lines: item.lines.map((l) => ({ currency: l.currency, amount: l.amount, side: l.side, rate: l.rate || null, per_base: l.perBase || null })) } as never)}) as r`;
+  return { partyId: String(item.partyId), voucherNo: String(r.r.voucher_no), changed: !!old, removed: false, duplicate: false };
+}
+
+/** The openings of one party or of many, all saved or none. Changing a posted one also needs voucher.reverse (the database checks). */
+export async function savePartyOpenings(s: Session, v: { items: OpeningItem[]; reason?: string | null; nonce?: string | null }): Promise<SavedOpening[]> {
+  await assertPermission("party.manage", s);
+  await assertPermission("voucher.create", s);
+  if (v.items.length === 0) throw new RuleError("Nothing to save.");
+  return withTenant(await tenantOf(s), async (tx) => {
+    await ensureCurrencies(tx, s, v.items.flatMap((i) => i.lines.map((l) => l.currency)));
+    const out: SavedOpening[] = [];
+    for (const item of v.items) out.push(await saveOpeningTx(tx, item, v.reason ?? null, v.nonce ?? null));
+    return out;
+  });
+}
+
+/** A new party and its opening balance, together: both are saved or neither is. */
+export async function addPartyWithCurrencyOpening(s: Session, d: PartyInput, o: { date?: string | null; lines: PartyOpeningLine[]; nonce?: string | null }) {
+  await assertPermission("party.manage", s);
+  await assertPermission("voucher.create", s);
+  if (d.id) throw new Error("An opening balance can only be added this way to a new party");
+  return withTenant(await tenantOf(s), async (tx) => {
+    await ensureCurrencies(tx, s, o.lines.map((l) => l.currency));
+    const party = await insertParty(tx, d);
+    const saved = await saveOpeningTx(tx, { partyId: Number(party.id), date: o.date, lines: o.lines }, null, o.nonce ?? null);
+    return { ...party, opening: saved };
+  });
+}
+
+export type CurrencyChoice = { code: string; name: string; enabled: boolean };
+export type OpeningSheet = {
+  base: string; currencies: CurrencyChoice[]; mayEnable: boolean; mayChange: boolean;
+  parties: Array<{ id: string; code: string; name: string; opening: PostedOpening | null }>;
+};
+
+/** Everything the opening sheet needs: every active party with its posted opening, and the currencies on offer. */
+export async function openingSheet(s: Session, onlyParty?: number): Promise<OpeningSheet> {
+  await assertPermission("party.view", s);
+  const perms = await getPermissions(s);
+  const mayEnable = perms.has("currency.manage");
+  return withTenant(await tenantOf(s), async (tx) => {
+    const [co] = await tx<{ base: string }[]>`select trim(base_currency_code) as base from ex.company where id = ex.current_company_id()`;
+    const currencies = await tx<CurrencyChoice[]>`
+      select m.code, m.name, coalesce(cc.is_active, false) as enabled
+        from ex.currency_master m
+        left join ex.company_currency cc on cc.currency_code = m.code
+       where m.is_active and (coalesce(cc.is_active, false) or ${mayEnable})
+       order by (m.code = ${co.base}) desc, coalesce(cc.is_active, false) desc, cc.display_order nulls last, m.code`;
+    const parties = await tx<{ id: string; code: string; name: string }[]>`
+      select id::text as id, party_code as code, full_name as name from ex.party
+       where is_active and party_code <> 'WALK-IN' and (${onlyParty ?? null}::bigint is null or id = ${onlyParty ?? null})
+       order by full_name`;
+    const posted = await postedOpenings(tx, onlyParty);
+    return { base: co.base, currencies, mayEnable, mayChange: perms.has("voucher.reverse"),
+      parties: parties.map((p) => ({ ...p, opening: posted.get(p.id) ?? null })) };
   });
 }
 

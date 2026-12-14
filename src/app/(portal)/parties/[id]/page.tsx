@@ -2,15 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Card, Icon, Kpi, LinkButton, Note, PageHeader } from "@/components/ui";
-import { CurrencyOpeningForm } from "@/components/CurrencyOpeningForm";
+import { PartyOpeningSheet } from "@/components/PartyOpeningSheet";
 import { getCompanyInfo } from "@/lib/company";
-import { withTenant } from "@/lib/db";
 import { fmtDate, todayISO } from "@/lib/format";
 import { formatQty } from "@/lib/money";
 import { getPermissions } from "@/lib/permissions";
-import { requireSession, tenantOf } from "@/lib/session";
+import { requireSession } from "@/lib/session";
 import { getParty } from "@/server/services/parties";
-import { partyCurrencyLedger } from "@/server/services/trades";
+import { openingSheet, partyCurrencyLedger } from "@/server/services/trades";
 
 export const metadata: Metadata = { title: "Party" };
 
@@ -28,9 +27,7 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
   if (!party) notFound();
   const company = await getCompanyInfo(s);
   const { balances, lines, hasOpening } = await partyCurrencyLedger(s, Number(id));
-  const currencies = await withTenant(await tenantOf(s), async (tx) => (await tx<{ code: string }[]>`
-    select trim(currency_code) as code from ex.company_currency where is_active
-     order by (trim(currency_code) = ${company.baseCurrency}) desc, display_order, currency_code`).map((c) => c.code));
+  const sheet = await openingSheet(s, Number(id));
   const canOpen = perms.has("party.manage") && perms.has("voucher.create") && party.party_code !== "WALK-IN";
   const open = balances.filter((b) => Number(b.fx) !== 0);
   const byCur = [...new Set(lines.map((l) => l.currency))];
@@ -58,11 +55,10 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
           : <Kpi key={b.currency} label={`We owe · ${b.currency}`} value={`${formatQty(String(-Number(b.fx)))} ${b.currency}`} sub={b.currency === company.baseCurrency ? "to pay" : `carried at ${formatQty(String(-Number(b.value)))} ${company.baseCurrency}`} icon="fa-arrow-up" tone="rose" />)}
       </div>
 
-      {canOpen && !hasOpening && (
+      {canOpen && (!hasOpening || sheet.mayChange) && (
         <Card title={`Opening balance of ${party.full_name}`} icon="fa-flag-checkered">
-          <p className="mb-3 text-sm text-slate-600">If {party.full_name} owed us anything, or we owed them, on the day the books started, enter it once here — currency by currency. Leave it alone if there was nothing.</p>
-          <CurrencyOpeningForm mode="party" partyId={String(party.id)} partyName={party.full_name} currencies={currencies}
-            base={company.baseCurrency} today={company.booksStartDate ?? todayISO()} />
+          <p className="mb-3 text-sm text-slate-600">{hasOpening ? `What stood between us and ${party.full_name} on the day the books started. Press Change to correct it.` : `If ${party.full_name} owed us anything, or we owed them, on the day the books started, enter it here — one line for each currency. Leave it alone if there was nothing.`}</p>
+          <PartyOpeningSheet single sheet={sheet} today={todayISO()} />
         </Card>
       )}
 
