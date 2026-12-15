@@ -81,7 +81,7 @@ export default async function PartyPage({ params }: PageProps<"/parties/[id]">) 
                     <tr key={`${l.voucherId}-${i}`} className={`border-t border-sky-50 ${l.status === "REVERSED" ? "text-slate-400" : ""}`}>
                       <td className="px-4 py-2 text-slate-600">{fmtDate(l.date)}</td>
                       <td className="px-3 py-2"><Link href={`/vouchers/${l.voucherId}`} className="font-medium text-sky-700">{l.voucherNo.split("/").slice(-2).join("/")}</Link></td>
-                      <td className="px-3 py-2">{l.isOpening ? <Badge tone="amber">Opening</Badge> : l.label}{l.status === "REVERSED" && <span className="ml-1.5"><Badge tone="slate">reversed</Badge></span>}{l.narration && l.narration.toLowerCase() !== l.label.toLowerCase() && !l.isOpening ? <span className="text-slate-500"> · {l.narration}</span> : null}</td>
+                      <td className="px-3 py-2">{l.isOpening ? <Badge tone="amber">Opening</Badge> : l.label}{l.detail && <span className="text-slate-600"> — {l.detail}</span>}{l.status === "REVERSED" && <span className="ml-1.5"><Badge tone="slate">reversed</Badge></span>}{l.narration && l.narration.toLowerCase() !== l.label.toLowerCase() && !l.isOpening ? <span className="text-slate-500"> · {l.narration}</span> : null}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{l.debit ? formatQty(l.debit) : ""}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{l.credit ? formatQty(l.credit) : ""}</td>
                       <td className="px-4 py-2 text-right font-medium tabular-nums">

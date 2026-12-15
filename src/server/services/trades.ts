@@ -3,6 +3,7 @@ import { withTenant } from "@/lib/db";
 import { RuleError } from "@/lib/action";
 import { assertPermission, getPermissions } from "@/lib/permissions";
 import { tenantOf, type Session } from "@/lib/session";
+import { has0032 } from "@/lib/schema";
 import { insertParty } from "@/server/party-opening-core";
 import type { PartyInput } from "@/server/services/parties";
 
@@ -39,6 +40,10 @@ export type TradeCalc = {
   in: { currency: string; amount: string; via: Via; value: string; rate: string };
   out: { currency: string; amount: string; via: Via; value: string; costRate: string; soldRate: string; holds: string | null };
   crossRate: string; profit: string; profitCurrency: string;
+  /** no rate was typed: what we received is carried at the cost of what we gave (0032) */
+  valuedAtCost: boolean;
+  /** what the currency received is carried at today, book currency per 1 unit — null when none is held */
+  inCarriedRate: string | null;
 };
 
 const calcOf = (r: Raw): TradeCalc => {
@@ -49,6 +54,7 @@ const calcOf = (r: Raw): TradeCalc => {
     out: { currency: String(o.currency).trim(), amount: String(o.amount), via: String(o.via) as Via, value: String(o.value),
            costRate: String(o.cost_rate), soldRate: String(o.sold_rate), holds: o.holds == null ? null : String(o.holds) },
     crossRate: String(r.cross_rate), profit: String(r.profit), profitCurrency: String(r.profit_currency).trim(),
+    valuedAtCost: r.valued_at_cost === true, inCarriedRate: r.in_carried_rate == null ? null : String(r.in_carried_rate),
   };
 };
 
@@ -216,7 +222,8 @@ export async function addPartyWithCurrencyOpening(s: Session, d: PartyInput, o: 
   });
 }
 
-export type CurrencyChoice = { code: string; name: string; enabled: boolean };
+/** quote: which way round its rate is typed — unit "1 EUR = ? USD", base "1 USD = ? INR", null when nobody has chosen */
+export type CurrencyChoice = { code: string; name: string; enabled: boolean; quote?: "unit" | "base" | null };
 export type OpeningSheet = {
   base: string; currencies: CurrencyChoice[]; mayEnable: boolean; mayChange: boolean;
   parties: Array<{ id: string; code: string; name: string; opening: PostedOpening | null }>;
@@ -229,8 +236,10 @@ export async function openingSheet(s: Session, onlyParty?: number): Promise<Open
   const mayEnable = perms.has("currency.manage");
   return withTenant(await tenantOf(s), async (tx) => {
     const [co] = await tx<{ base: string }[]>`select trim(base_currency_code) as base from ex.company where id = ex.current_company_id()`;
+    const h32 = await has0032(tx);
     const currencies = await tx<CurrencyChoice[]>`
-      select m.code, m.name, coalesce(cc.is_active, false) as enabled
+      select m.code, m.name, coalesce(cc.is_active, false) as enabled,
+             ${h32 ? tx`case when cc.quote_inverse then 'base' when cc.quote_chosen then 'unit' end` : tx`'unit'`} as quote
         from ex.currency_master m
         left join ex.company_currency cc on cc.currency_code = m.code
        where m.is_active and (coalesce(cc.is_active, false) or ${mayEnable})
@@ -254,6 +263,11 @@ export type EntryOptions = {
   parties: { id: string; name: string; code: string; phone: string | null }[];
   stock: StockRow[];
   balances: PartyBal[];
+  /** which way round each currency's rate is typed, for the currencies where it has been chosen:
+   *  unit = "1 EUR = ? USD", base = "1 USD = ? INR". A currency missing here has not been chosen yet. */
+  quote: Record<string, "unit" | "base">;
+  /** false until migration 0032 is in: the form then works as it did */
+  dealRate: boolean;
 };
 
 export async function entryOptions(s: Session): Promise<EntryOptions> {
@@ -271,7 +285,31 @@ export async function entryOptions(s: Session): Promise<EntryOptions> {
              book_value::text as value, avg_cost::text as "avgCost" from ex.v_currency_stock`;
     const balances = await tx<PartyBal[]>`
       select party_id::text as "partyId", trim(currency_code) as currency, fx::text as fx from ex.v_party_currency_balance where fx <> 0`;
-    return { base: co.base, currencies: cur.map((c) => c.code), parties, stock, balances };
+    const h32 = await has0032(tx);
+    const quote: EntryOptions["quote"] = {};
+    if (h32) {
+      const q = await tx<{ code: string; inverse: boolean; chosen: boolean }[]>`
+        select trim(currency_code) as code, quote_inverse as inverse, (quote_chosen or quote_inverse) as chosen
+          from ex.company_currency where is_active and not is_base`;
+      for (const r of q) if (r.chosen) quote[r.code] = r.inverse ? "base" : "unit";
+    }
+    return { base: co.base, currencies: cur.map((c) => c.code), parties, stock, balances, quote, dealRate: h32 };
+  });
+}
+
+/**
+ * The first time a currency's rate is typed, the form asks which way round it is said and keeps
+ * the answer for the company. It only ever fills in a choice nobody has made: changing one that
+ * exists is done under More → Currencies.
+ */
+export async function chooseQuote(s: Session, v: { currency: string; dir: "unit" | "base" }): Promise<{ saved: boolean }> {
+  await assertPermission("voucher.create", s);
+  return withTenant(await tenantOf(s), async (tx) => {
+    if (!(await has0032(tx))) return { saved: false };
+    const r = await tx`
+      update ex.company_currency set quote_inverse = ${v.dir === "base"}, quote_chosen = true
+       where trim(currency_code) = ${v.currency} and is_active and not is_base and not quote_chosen and not quote_inverse`;
+    return { saved: r.count > 0 };
   });
 }
 
@@ -339,6 +377,8 @@ export async function recentTrades(s: Session, opts: { date?: string | null; par
 export type PartyLedgerLine = {
   currency: string; date: string; voucherId: string; voucherNo: string; label: string; status: string; narration: string | null;
   debit: string | null; credit: string | null; balance: string; isOpening: boolean;
+  /** one leg of an exchange written through the ledger: "Gave us CNY (Cash)", "Took INR (Cash)" … */
+  detail: string | null;
 };
 export async function partyCurrencyLedger(s: Session, partyId: number): Promise<{ balances: PartyBalanceRow[]; lines: PartyLedgerLine[]; hasOpening: boolean }> {
   await assertPermission("party.view", s);
@@ -347,11 +387,13 @@ export async function partyCurrencyLedger(s: Session, partyId: number): Promise<
       select b.party_id::text as "partyId", b.party_code as "partyCode", b.full_name as name, trim(b.currency_code) as currency,
              b.fx::text as fx, b.book_value::text as value, b.position
         from ex.v_party_currency_balance b where b.party_id = ${partyId} order by b.currency_code`;
+    const h32 = await has0032(tx);
     const lines = await tx<PartyLedgerLine[]>`
       select trim(l.currency_code) as currency, to_char(l.voucher_date, 'YYYY-MM-DD') as date, l.voucher_id::text as "voucherId",
              l.voucher_no as "voucherNo",
              case when l.is_opening then 'Opening balance' when l.voucher_type = 'REVERSAL' then 'Reversal'
                   else initcap(coalesce(l.kind, l.voucher_type)) end as label,
+             ${h32 ? tx`case when l.line_remarks ~ '^(Gave us|Took|Exchanged) ' then l.line_remarks end` : tx`null::text`} as detail,
              l.status, l.narration, l.debit_fx::text as debit, l.credit_fx::text as credit, '0' as balance,
              l.is_opening as "isOpening"
         from ex.v_party_currency_ledger l
@@ -359,7 +401,7 @@ export async function partyCurrencyLedger(s: Session, partyId: number): Promise<
         left join ex.voucher o on o.id = v.reversal_of
        where l.party_id = ${partyId}
        -- a reversal sits straight after the entry it cancels, so the running balance never doubles
-       order by l.currency_code, coalesce(o.voucher_date, l.voucher_date), coalesce(o.id, l.voucher_id), (v.reversal_of is not null), l.voucher_id`;
+       order by l.currency_code, coalesce(o.voucher_date, l.voucher_date), coalesce(o.id, l.voucher_id), (v.reversal_of is not null), l.voucher_id${h32 ? tx`, l.line_no` : tx``}`;
     const run = new Map<string, number>();
     for (const l of lines) {
       const b = Math.round(((run.get(l.currency) ?? 0) + Number(l.debit ?? 0) - Number(l.credit ?? 0)) * 10000) / 10000;

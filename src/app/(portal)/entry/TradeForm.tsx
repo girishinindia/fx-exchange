@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { postDrawerTransferAction, postTradeAction, previewTradeAction } from "@/app/actions/trades";
+import { chooseQuoteAction, postDrawerTransferAction, postTradeAction, previewTradeAction } from "@/app/actions/trades";
 import { useFormAction } from "@/components/useFormAction";
 import { Icon, Note, cn } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
@@ -100,11 +100,26 @@ function PartyPick({ opts, value, onChange, autoFocus }: { opts: EntryOptions; v
   );
 }
 
-/** The rate box of one currency: "1 EUR = [ ] USD", with a button to quote it the other way round. */
-function RateBox({ cur, base, value, onChange, dir, onDir, label, optional }: {
-  cur: string; base: string; value: string; onChange: (v: string) => void; dir: Dir; onDir: (d: Dir) => void; label: string; optional?: boolean;
+/** The rate box of one currency: "1 EUR = [ ] USD", with a button to quote it the other way round.
+ *  Until somebody has said which way round this currency is quoted, it asks — it never assumes. */
+function RateBox({ cur, base, value, onChange, dir, onDir, label, optional, amount }: {
+  cur: string; base: string; value: string; onChange: (v: string) => void; dir: Dir | null; onDir: (d: Dir) => void; label: string; optional?: boolean; amount?: string;
 }) {
   if (cur === base) return <div><Label>{label}</Label><div className="rounded-lg border border-dashed border-slate-200 px-3 py-2 text-sm text-slate-400">{base} is the book currency — no rate</div></div>;
+  if (dir === null) {
+    const pick = "rounded-lg border-2 border-amber-400 bg-amber-50 px-3 py-2 text-sm font-bold tabular-nums text-amber-900 hover:bg-amber-100";
+    return (
+      <div>
+        <Label tone="amber">How do you say the {cur} rate?</Label>
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" className={pick} onClick={() => onDir("base")}>1 {base} = ? {cur}</button>
+          <button type="button" className={pick} onClick={() => onDir("unit")}>1 {cur} = ? {base}</button>
+        </div>
+        <p className="mt-1 text-[11px] text-slate-500">Choose once. FX Desk will ask for the {cur} rate this way from now on; it can be changed under More → Currencies.</p>
+      </div>
+    );
+  }
+  const worth = valueOf(num(amount ?? ""), cur, base, num(value), dir);
   return (
     <label className="block">
       <Label tone="amber">{label}{optional ? " (only if needed)" : ""}</Label>
@@ -115,26 +130,33 @@ function RateBox({ cur, base, value, onChange, dir, onDir, label, optional }: {
         <button type="button" title="Quote it the other way round" onClick={() => { onDir(dir === "unit" ? "base" : "unit"); onChange(""); }}
           className="rounded-lg border border-slate-200 px-2 py-2 text-xs text-slate-500 hover:bg-slate-50"><Icon name="fa-right-left" /></button>
       </div>
+      {worth > 0 && <p className="mt-1 text-xs font-semibold tabular-nums text-slate-700" data-check-line>{formatQty(String(num(amount ?? "")))} {cur} = {formatQty(String(worth))} {base}</p>}
     </label>
   );
 }
 
-/** How a currency is quoted is a habit of the desk, so the direction (never a rate) is kept on this computer. */
+/** Which way round a currency is quoted is a habit of the desk. The company's choice (More → Currencies, or the
+ *  first answer given here) decides; turning it round with the arrows is kept on this computer. Never a rate. */
 const DIR_KEY = "fx_quote_dir";
 const dirSubscribe = (fn: () => void) => { window.addEventListener("fx-quote-dir", fn); return () => window.removeEventListener("fx-quote-dir", fn); };
 const dirSnapshot = () => { try { return window.localStorage.getItem(DIR_KEY) ?? "{}"; } catch { return "{}"; } };
-function useDir(cur: string): [Dir, (d: Dir) => void] {
+function useDir(cur: string, opts: EntryOptions): [Dir | null, (d: Dir) => void] {
   const raw = useSyncExternalStore(dirSubscribe, dirSnapshot, () => "{}");
   const map = useMemo(() => { try { return JSON.parse(raw) as Record<string, Dir>; } catch { return {}; } }, [raw]);
+  const company = opts.quote[cur] ?? null;
+  const local = map[cur] === "base" || map[cur] === "unit" ? map[cur] : null;
   const set = (d: Dir) => {
     try { window.localStorage.setItem(DIR_KEY, JSON.stringify({ ...map, [cur]: d })); } catch { /* no storage */ }
     window.dispatchEvent(new Event("fx-quote-dir"));
+    // the first answer for a currency nobody has chosen yet is kept for the whole company
+    if (opts.dealRate && company === null && cur !== opts.base) void chooseQuoteAction(cur, d);
   };
-  return [map[cur] === "base" ? "base" : "unit", set];
+  // before migration 0032 the form works as it did: "1 EUR = ? USD" unless turned round here
+  return [local ?? company ?? (opts.dealRate ? null : "unit"), set];
 }
 
-const valueOf = (amount: number, cur: string, base: string, rate: number, dir: Dir) =>
-  cur === base ? amount : rate > 0 ? (dir === "unit" ? amount * rate : amount / rate) : 0;
+const valueOf = (amount: number, cur: string, base: string, rate: number, dir: Dir | null) =>
+  cur === base ? amount : rate > 0 && dir ? (dir === "unit" ? amount * rate : amount / rate) : 0;
 
 /** A fresh reference for each press of Save, so a line sent twice by a slow connection posts once. */
 const stamp = (e: FormEvent<HTMLFormElement>) => {
@@ -164,7 +186,56 @@ function useSaved(state: ActionState, p: { onSaved: (m: string) => void; onFaile
   }, [state, onSaved, onFailed]);
 }
 
-type Preview = { inValue: string; outValue: string; costRate: string; soldRate: string; crossRate: string; profit: string; profitCurrency: string; holds: string; base: string } | { error: string } | null;
+type PreviewOk = {
+  inValue: string; outValue: string; costRate: string; soldRate: string; crossRate: string; profit: string; profitCurrency: string; holds: string; base: string;
+  inCurrency: string; outCurrency: string; inAmount: string; outAmount: string; outVia: string; valuedAtCost: string; inCarriedRate: string; inRate: string;
+};
+type Preview = PreviewOk | { error: string } | null;
+
+/**
+ * A rate typed the wrong way round still makes a valid entry — only a hundred times too big or too small.
+ * Before saving, the form compares what the typed rate makes one unit worth with what that currency is
+ * carried at, and asks when they are far apart (or when there is nothing yet to compare it with).
+ */
+const FAR = 5;
+function rateQuestion(pv: Preview, typedIn: boolean, typedOut: boolean): string | null {
+  if (!pv || "error" in pv) return null;
+  const say = (cur: string, unit: number) => `1 ${cur} = ${formatQty(String(unit), 6)} ${pv.base}  ·  1 ${pv.base} = ${formatQty(String(1 / unit), 1 / unit >= 10 ? 2 : 4)} ${cur}`;
+  if ((typedIn || typedOut) && pv.inCurrency !== pv.base) {
+    const unit = num(pv.inRate), ref = num(pv.inCarriedRate);
+    const line = `${formatQty(pv.inAmount)} ${pv.inCurrency} = ${formatQty(pv.inValue)} ${pv.base}`;
+    if (unit > 0 && !(ref > 0)) return `This is the first rate for ${pv.inCurrency}.\n${say(pv.inCurrency, unit)}\n${line}`;
+    if (unit > 0 && (unit / ref > FAR || ref / unit > FAR)) return `This rate is far from what ${pv.inCurrency} is carried at (1 ${pv.inCurrency} = ${formatQty(String(ref), 6)} ${pv.base}).\n${say(pv.inCurrency, unit)}\n${line}`;
+  }
+  if (typedOut && pv.outCurrency !== pv.base && pv.outVia !== "ACCOUNT") {
+    const unit = num(pv.soldRate), ref = num(pv.costRate);
+    if (unit > 0 && ref > 0 && (unit / ref > FAR || ref / unit > FAR)) return `This rate is far from what ${pv.outCurrency} costs us (1 ${pv.outCurrency} = ${formatQty(String(ref), 6)} ${pv.base}).\n${say(pv.outCurrency, unit)}`;
+  }
+  return null;
+}
+
+/** Holds Save back once when the rate looks wrong; "Yes, save" lets exactly that entry through. */
+function useRateGuard(pv: Preview, key: string, typedIn: boolean, typedOut: boolean) {
+  const [asked, setAsked] = useState("");
+  const question = rateQuestion(pv, typedIn, typedOut);
+  const hold = (e: FormEvent<HTMLFormElement>) => {
+    // "Yes, save" is itself a submit button: pressing it is the answer
+    const by = (e.nativeEvent as SubmitEvent).submitter;
+    if (question && !(by instanceof HTMLElement && by.dataset.rateOk === "1")) { e.preventDefault(); setAsked(key); return true; }
+    return false;
+  };
+  const box = question && asked === key ? (
+    <div className="rounded-lg border-2 border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-rate-question>
+      <p className="whitespace-pre-line font-semibold tabular-nums">{question}</p>
+      <div className="mt-2 flex items-center gap-2">
+        <b>Is that right?</b>
+        <button type="button" className="rounded-lg border border-slate-300 bg-white px-4 py-1.5 font-bold text-slate-700 hover:bg-slate-50" onClick={() => setAsked("")}>No</button>
+        <button type="submit" data-rate-ok="1" className="rounded-lg bg-sky-600 px-4 py-1.5 font-bold text-white hover:bg-sky-700">Yes, save</button>
+      </div>
+    </div>
+  ) : null;
+  return { hold, box };
+}
 
 /** Asks the database what the entry would post, a moment after the typing stops. */
 function usePreview(fields: Record<string, string>, ready: boolean): Preview {
@@ -186,7 +257,7 @@ function usePreview(fields: Record<string, string>, ready: boolean): Preview {
   return ready && got.key === key ? got.pv : null;
 }
 
-function PreviewStrip({ pv, outCur, outVia, outDir = "unit" }: { pv: Preview; outCur: string; outVia: Via; outDir?: Dir }) {
+function PreviewStrip({ pv, outCur, outVia, outDir = "unit" }: { pv: Preview; outCur: string; outVia: Via; outDir?: Dir | null }) {
   if (!pv) return null;
   if ("error" in pv) return <Note tone="amber" icon="fa-triangle-exclamation">{pv.error}</Note>;
   const profit = num(pv.profit);
@@ -206,6 +277,11 @@ function PreviewStrip({ pv, outCur, outVia, outDir = "unit" }: { pv: Preview; ou
         <div className="text-[11px] text-slate-500">{profit < 0 ? "Loss" : "Profit"}{profit !== 0 ? ` on ${pv.profitCurrency}` : ""}</div>
         <b className={cn(profit > 0 && "text-emerald-700", profit < 0 && "text-rose-700")}>{profit > 0 ? "+" : profit < 0 ? "−" : ""}{formatQty(String(Math.abs(profit)))} {pv.base}</b>
       </div>
+      {pv.valuedAtCost === "1" && (
+        <p className="text-xs text-slate-500 sm:col-span-4" data-at-cost>
+          No {pv.base} rate was typed, so the {pv.inCurrency} is taken into the books at what the {pv.outCurrency} given cost us. The profit shows when the {pv.inCurrency} is sold.
+        </p>
+      )}
     </div>
   );
 }
@@ -236,13 +312,13 @@ function OneSided(p: Shared) {
   const [amount, setAmount] = useState("");
   const [via, setVia] = useState<Via>("CASH");
   const [rate, setRate] = useState("");
-  const [dir, setDir] = useDir(cur);
+  const [dir, setDir] = useDir(cur, p.opts);
   // a rate is needed only for a fresh balance in another currency; settling an existing one needs none
   const bal = num(p.opts.balances.find((b) => b.partyId === partyId && b.currency === cur)?.fx ?? "0");
   const settles = out ? bal < 0 && num(amount) <= -bal : bal > 0 && num(amount) <= bal;
   const needRate = cur !== base && !settles;
   // no kind is sent: the database calls money in a Receipt when the party owed it and a Deposit otherwise
-  const rateField = rate && cur !== base ? (dir === "unit" ? { rate } : { perBase: rate }) : {};
+  const rateField = rate && cur !== base && dir ? (dir === "unit" ? { rate } : { perBase: rate }) : {};
   const inLeg = out ? { via: "ACCOUNT" } : { via, ...rateField };
   const outLeg = out ? { via, ...rateField } : { via: "ACCOUNT" };
   const hidden: Record<string, string> = {
@@ -251,10 +327,11 @@ function OneSided(p: Shared) {
   };
   const ready = !!partyId && num(amount) > 0 && (!needRate || num(rate) > 0);
   const pv = usePreview({ ...hidden, date: p.today }, ready);
+  const guard = useRateGuard(pv, JSON.stringify(hidden), !out && "rate" in rateField || !out && "perBase" in rateField, out && ("rate" in rateField || "perBase" in rateField));
   const owes = !out && bal > 0;
   const words = out ? ["Paid from", "Save payment"] : ["Received in", owes ? "Save receipt" : "Save deposit"];
   return (
-    <form onSubmit={(e) => { stamp(e); onSubmit(e); }} className="space-y-3">
+    <form onSubmit={(e) => { if (guard.hold(e)) return; stamp(e); onSubmit(e); }} className="space-y-3">
       {Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       <div className="grid gap-3 md:grid-cols-[2fr_1fr_1fr_1fr]">
         <PartyPick opts={p.opts} value={partyId} onChange={setPartyId} autoFocus />
@@ -267,7 +344,7 @@ function OneSided(p: Shared) {
       </div>
       {cur !== base && (
         <div className="grid gap-3 md:grid-cols-2">
-          <RateBox cur={cur} base={base} value={rate} onChange={setRate} dir={dir} onDir={setDir} label={`Rate for ${cur}`} optional={!needRate} />
+          <RateBox cur={cur} base={base} value={rate} onChange={setRate} dir={dir} onDir={setDir} label={`Rate for ${cur}`} optional={!needRate} amount={amount} />
           <p className="self-end text-xs text-slate-500">
             {needRate ? `The rate values this ${cur} in the books (${base}). The party's balance stays in ${cur}.`
                       : `This settles a balance already on the party's account, so no rate is needed.`}
@@ -276,6 +353,7 @@ function OneSided(p: Shared) {
       )}
       <CommonRows today={p.today} />
       <PreviewStrip pv={pv} outCur={cur} outVia={outLeg.via as Via} outDir={dir} />
+      {guard.box}
       <Err state={state} />
       <SaveBar pending={pending} label={words[1]} />
     </form>
@@ -302,18 +380,32 @@ function TwoSided(p: Shared) {
   const [outAmt, setOutAmt] = useState("");
   const [inRate, setInRate] = useState("");
   const [outRate, setOutRate] = useState("");
-  const [inDir, setInDir] = useDir(inCur);
-  const [outDir, setOutDir] = useDir(outCur);
+  const [inDir, setInDir] = useDir(inCur, p.opts);
+  const [outDir, setOutDir] = useDir(outCur, p.opts);
   // the side whose amount is typed; the other side's amount follows from the two rates until it is typed too
   const [lead, setLead] = useState<"in" | "out">(p.preset === "sale" ? "out" : "in");
   const [manual, setManual] = useState(false);
 
+  // One deal rate: when the book currency is on neither side and what we give is in hand, the desk types
+  // the party's own rate ("1 CNY = 15.30 INR") and nothing against the book currency. The database then
+  // takes what we received into the books at the cost of what we gave.
+  const canDeal = p.opts.dealRate && inCur !== base && outCur !== base && inCur !== outCur && outVia !== "ACCOUNT";
+  const [bookRates, setBookRates] = useState(false);
+  const deal = canDeal && !bookRates;
+  const [dealRate, setDealRate] = useState("");
+  const [dealPer, setDealPer] = useState<"in" | "out">("in");   // in: 1 inCur = x outCur · out: 1 outCur = x inCur
+
   const leadVal = lead === "in" ? valueOf(num(inAmt), inCur, base, num(inRate), inDir) : valueOf(num(outAmt), outCur, base, num(outRate), outDir);
   const follow = (() => {
+    if (deal) {
+      const r = num(dealRate), a = num(lead === "in" ? inAmt : outAmt);
+      if (!(r > 0) || !(a > 0)) return "";
+      return trim((lead === "in") === (dealPer === "in") ? a * r : a / r, 2);
+    }
     const cur = lead === "in" ? outCur : inCur, rate = num(lead === "in" ? outRate : inRate), dir = lead === "in" ? outDir : inDir;
     if (!(leadVal > 0)) return "";
     if (cur === base) return trim(leadVal, 2);
-    if (!(rate > 0)) return "";
+    if (!(rate > 0) || !dir) return "";
     return trim(dir === "unit" ? leadVal / rate : leadVal * rate, 2);
   })();
   const inAmount = lead === "out" && !manual ? follow : inAmt;
@@ -322,13 +414,15 @@ function TwoSided(p: Shared) {
 
   // what it will be saved as — the same rule the database applies
   const naming = outVia === "ACCOUNT" && inVia !== "ACCOUNT" ? "purchase" : inVia === "ACCOUNT" && outVia !== "ACCOUNT" ? "sale" : "exchange";
+  const typedIn = !deal && inCur !== base && !!inDir && num(inRate) > 0, typedOut = !deal && outCur !== base && !!outDir && num(outRate) > 0;
   const hidden: Record<string, string> = {
     partyId,
-    inCurrency: inCur, inAmount, inVia, inRate: inCur !== base && inDir === "unit" ? inRate : "", inPerBase: inCur !== base && inDir === "base" ? inRate : "",
-    outCurrency: outCur, outAmount, outVia, outRate: outCur !== base && outDir === "unit" ? outRate : "", outPerBase: outCur !== base && outDir === "base" ? outRate : "",
+    inCurrency: inCur, inAmount, inVia, inRate: typedIn && inDir === "unit" ? inRate : "", inPerBase: typedIn && inDir === "base" ? inRate : "",
+    outCurrency: outCur, outAmount, outVia, outRate: typedOut && outDir === "unit" ? outRate : "", outPerBase: typedOut && outDir === "base" ? outRate : "",
   };
   const ready = !!partyId && inCur !== outCur && num(inAmount) > 0 && num(outAmount) > 0;
   const pv = usePreview({ ...hidden, date: p.today }, ready);
+  const guard = useRateGuard(pv, JSON.stringify(hidden), typedIn, typedOut);
 
   const side = (which: "in" | "out") => {
     const isIn = which === "in";
@@ -357,17 +451,37 @@ function TwoSided(p: Shared) {
         <div><Label>{isIn ? "Received in" : "Given from"}</Label><Seg value={via} onChange={setVia} options={VIA_ALL} /></div>
         {!isIn && via !== "ACCOUNT" && <Holds opts={p.opts} cur={cur} />}
         {via === "ACCOUNT" && <p className="text-[11px] text-slate-500">{isIn ? `Nothing changes hands now — the party owes us this ${cur}.` : `Nothing changes hands now — we owe the party this ${cur}.`}</p>}
-        <RateBox cur={cur} base={base} value={isIn ? inRate : outRate} onChange={isIn ? setInRate : setOutRate} dir={isIn ? inDir : outDir} onDir={isIn ? setInDir : setOutDir}
-          label={isIn ? `Buying rate for ${cur}` : `Selling rate for ${cur}`} />
+        {!deal && <RateBox cur={cur} base={base} value={isIn ? inRate : outRate} onChange={isIn ? setInRate : setOutRate} dir={isIn ? inDir : outDir} onDir={isIn ? setInDir : setOutDir}
+          label={isIn ? `Buying rate for ${cur}` : `Selling rate for ${cur}`} amount={amount} />}
       </div>
     );
   };
 
   return (
-    <form onSubmit={(e) => { stamp(e); onSubmit(e); }} className="space-y-3">
+    <form onSubmit={(e) => { if (guard.hold(e)) return; stamp(e); onSubmit(e); }} className="space-y-3">
       {Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       <div className="max-w-xl"><PartyPick opts={p.opts} value={partyId} onChange={setPartyId} autoFocus /></div>
       <div className="grid gap-3 md:grid-cols-2">{side("in")}{side("out")}</div>
+      {canDeal && (deal ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3" data-deal-rate>
+          <label className="block max-w-xl">
+            <Label tone="amber">Deal rate — {inCur} for {outCur}</Label>
+            <div className="flex items-center gap-2">
+              <span className="whitespace-nowrap text-xs font-semibold text-slate-600">1 {dealPer === "in" ? inCur : outCur} =</span>
+              <input inputMode="decimal" autoComplete="off" value={dealRate} onChange={(e) => { setDealRate(e.target.value); setManual(false); }} placeholder="type the rate" className={cn(rateCls, numCls)} />
+              <span className="whitespace-nowrap text-xs font-semibold text-slate-600">{dealPer === "in" ? outCur : inCur}</span>
+              <button type="button" title="Quote it the other way round" onClick={() => { setDealPer(dealPer === "in" ? "out" : "in"); setDealRate(""); }}
+                className="rounded-lg border border-slate-200 px-2 py-2 text-xs text-slate-500 hover:bg-slate-50"><Icon name="fa-right-left" /></button>
+            </div>
+          </label>
+          <p className="mt-2 text-xs text-slate-500">
+            {base} is not part of this deal, so no {base} rate is asked. The {inCur} goes into the books at what the {outCur} cost us.{" "}
+            <button type="button" className="underline" onClick={() => setBookRates(true)}>Type {base} rates instead</button>
+          </p>
+        </div>
+      ) : (
+        <p className="text-xs text-slate-500"><button type="button" className="underline" onClick={() => { setBookRates(false); setInRate(""); setOutRate(""); }}>Use one deal rate ({inCur} for {outCur}) instead of {base} rates</button></p>
+      ))}
       <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
         {inCur === outCur && <span className="font-semibold text-rose-700">Choose two different currencies.</span>}
         {cross > 0 && inCur !== outCur && <span>The party&rsquo;s rate: <b>1 {inCur} = {formatQty(String(cross), 6)} {outCur}</b> · <b>1 {outCur} = {formatQty(String(1 / cross), 6)} {inCur}</b></span>}
@@ -375,6 +489,7 @@ function TwoSided(p: Shared) {
       </div>
       <CommonRows today={p.today} />
       <PreviewStrip pv={pv} outCur={outCur} outVia={outVia} outDir={outDir} />
+      {guard.box}
       <Err state={state} />
       <SaveBar pending={pending} label={`Save ${naming}`} />
     </form>

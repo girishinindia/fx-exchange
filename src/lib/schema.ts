@@ -26,3 +26,22 @@ export async function has0028(tx: Tx): Promise<boolean> {
   seen = !!r?.ok;
   return seen;
 }
+
+/**
+ * Has migration 0032 been applied? (an exchange written through the party's ledger, one deal rate,
+ * and the chosen direction of a currency's rate). Same rule as above: until it is in, the desk
+ * works as it did.
+ */
+let seen32 = false;
+let asked32 = 0;
+
+export async function has0032(tx: Tx): Promise<boolean> {
+  if (seen32) return true;
+  if (Date.now() - asked32 < 30_000) return false;
+  const [r] = await tx<{ ok: boolean }[]>`
+    select exists (select 1 from pg_attribute
+                    where attrelid = 'ex.company_currency'::regclass and attname = 'quote_chosen' and not attisdropped) as ok`;
+  asked32 = Date.now();
+  seen32 = !!r?.ok;
+  return seen32;
+}

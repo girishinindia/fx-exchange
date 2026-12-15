@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { postCompanyOpeningAction, postPartyCurrencyOpeningAction } from "@/app/actions/trades";
+import { chooseQuoteAction, postCompanyOpeningAction, postPartyCurrencyOpeningAction } from "@/app/actions/trades";
 import { useFormAction } from "@/components/useFormAction";
 import { Icon, Note, cn } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
@@ -12,15 +12,17 @@ import { formatQty } from "@/lib/money";
  * Opening balances by currency.
  *
  *   company — what the company held on the first day: one row for Cash and one for Bank in every
- *             currency, each with the rate it is carried at (book currency per 1 unit).
+ *             currency, each with the rate it is carried at — typed the way the desk says it
+ *             ("1 USD = ? INR" or "1 GBP = ? USD"); a currency nobody has chosen that for asks first.
  *   party   — what a party owed us, or we owed the party, in every currency.
  *
  * Empty rows are skipped. A rate is typed here once, for this entry, and is what that currency
  * costs in the books until more of it comes in.
  */
+type Dir = "unit" | "base";
 type Props =
-  | { mode: "company"; currencies: string[]; base: string; today: string }
-  | { mode: "party"; currencies: string[]; base: string; today: string; partyId: string; partyName: string };
+  | { mode: "company"; currencies: string[]; base: string; today: string; quote?: Record<string, Dir> }
+  | { mode: "party"; currencies: string[]; base: string; today: string; partyId: string; partyName: string; quote?: Record<string, Dir> };
 
 const fieldCls = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-200";
 const rateCls = "w-full rounded-lg border-2 border-amber-400 bg-amber-50 px-3 py-2 text-sm text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-200 placeholder:text-amber-700/60";
@@ -36,9 +38,21 @@ export function CurrencyOpeningForm(p: Props) {
   const [amount, setAmount] = useState<string[]>(rows.map(() => ""));
   const [rate, setRate] = useState<string[]>(rows.map(() => ""));
   const [side, setSide] = useState<string[]>(rows.map(() => "OWES_US"));
+  // which way round each currency's rate is typed: the company's choice, or asked here the first time
+  const [dirs, setDirs] = useState<Record<string, Dir>>(p.quote ?? {});
+  const choose = (cur: string, d: Dir, first: boolean) => {
+    setDirs({ ...dirs, [cur]: d });
+    setRate(rate.map((v, i) => (rows[i].cur === cur ? "" : v)));
+    if (first) void chooseQuoteAction(cur, d);
+  };
   useEffect(() => { if (state.ok) router.refresh(); }, [state, router]);
 
-  const value = (i: number) => (rows[i].cur === p.base ? num(amount[i]) : num(amount[i]) * num(rate[i]));
+  const value = (i: number) => {
+    const d = dirs[rows[i].cur];
+    if (rows[i].cur === p.base) return num(amount[i]);
+    if (!d || !(num(rate[i]) > 0)) return 0;
+    return d === "unit" ? num(amount[i]) * num(rate[i]) : num(amount[i]) / num(rate[i]);
+  };
   const missingRate = rows.some((r, i) => num(amount[i]) > 0 && r.cur !== p.base && !(num(rate[i]) > 0));
   const total = rows.reduce((a, _r, i) => a + (p.mode === "party" && side[i] === "WE_OWE" ? -value(i) : value(i)), 0);
   const any = rows.some((_r, i) => num(amount[i]) > 0);
@@ -66,7 +80,7 @@ export function CurrencyOpeningForm(p: Props) {
               <th className="px-2 py-1.5">Currency</th>
               <th className="px-2 py-1.5">{p.mode === "company" ? "Held in" : "Who owes"}</th>
               <th className="px-2 py-1.5 text-right">Amount</th>
-              <th className="px-2 py-1.5 text-right">Rate ({p.base} per 1 unit)</th>
+              <th className="px-2 py-1.5 text-right">Rate</th>
               <th className="px-2 py-1.5 text-right">Worth in {p.base}</th>
             </tr>
           </thead>
@@ -87,9 +101,21 @@ export function CurrencyOpeningForm(p: Props) {
                 <td className="px-2 py-1.5"><input name={`amount_${i}`} inputMode="decimal" autoComplete="off" value={amount[i]} onChange={(e) => set(amount, setAmount, i, e.target.value)} placeholder="0.00" className={fieldCls} /></td>
                 <td className="px-2 py-1.5">
                   {r.cur === p.base ? <span className="block text-right text-slate-400">—</span>
-                    : <input name={`rate_${i}`} inputMode="decimal" autoComplete="off" value={rate[i]} onChange={(e) => set(rate, setRate, i, e.target.value)} placeholder="type the rate" className={rateCls} />}
+                    : !dirs[r.cur] ? (
+                      <div className="flex justify-end gap-1" data-choose-quote>
+                        <button type="button" onClick={() => choose(r.cur, "base", true)} className="rounded-lg border-2 border-amber-400 bg-amber-50 px-2 py-1.5 text-xs font-bold tabular-nums text-amber-900 hover:bg-amber-100">1 {p.base} = ? {r.cur}</button>
+                        <button type="button" onClick={() => choose(r.cur, "unit", true)} className="rounded-lg border-2 border-amber-400 bg-amber-50 px-2 py-1.5 text-xs font-bold tabular-nums text-amber-900 hover:bg-amber-100">1 {r.cur} = ? {p.base}</button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-end gap-1">
+                        <span className="whitespace-nowrap text-[11px] font-semibold text-slate-500">1 {dirs[r.cur] === "unit" ? r.cur : p.base} =</span>
+                        <input name={dirs[r.cur] === "unit" ? `rate_${i}` : `perBase_${i}`} inputMode="decimal" autoComplete="off" value={rate[i]} onChange={(e) => set(rate, setRate, i, e.target.value)} placeholder="type the rate" className={rateCls} />
+                        <span className="text-[11px] font-semibold text-slate-500">{dirs[r.cur] === "unit" ? p.base : r.cur}</span>
+                        <button type="button" title="Quote it the other way round" onClick={() => choose(r.cur, dirs[r.cur] === "unit" ? "base" : "unit", false)} className="rounded border border-slate-200 px-1.5 py-1 text-xs text-slate-500 hover:bg-slate-50"><Icon name="fa-right-left" /></button>
+                      </div>
+                    )}
                 </td>
-                <td className="px-2 py-1.5 text-right tabular-nums text-slate-700">{value(i) > 0 ? formatQty(String(value(i))) : "·"}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums text-slate-700">{value(i) > 0 ? `${formatQty(String(value(i)))} ${p.base}` : "·"}</td>
               </tr>
             ))}
           </tbody>

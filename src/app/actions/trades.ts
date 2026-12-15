@@ -6,7 +6,7 @@ import { fieldErrors, optText, runAction, type ActionState } from "@/lib/action"
 import { formatQty } from "@/lib/money";
 import { requireSession } from "@/lib/session";
 import {
-  calcTrade, postCompanyOpening, postDrawerTransfer, postPartyCurrencyOpening, postTrade, savePartyOpenings,
+  calcTrade, chooseQuote, postCompanyOpening, postDrawerTransfer, postPartyCurrencyOpening, postTrade, savePartyOpenings,
   type OpeningLine, type PartyOpeningLine, type TradeInput, type TradeKind, type Via,
 } from "@/server/services/trades";
 
@@ -49,9 +49,18 @@ export async function previewTradeAction(_p: ActionState, fd: FormData): Promise
     return { ok: true, data: {
       base: c.base, inValue: c.in.value, outValue: c.out.value, costRate: c.out.costRate, soldRate: c.out.soldRate,
       crossRate: c.crossRate, profit: c.profit, profitCurrency: c.profitCurrency, holds: c.out.holds ?? "", outVia: c.out.via,
+      valuedAtCost: c.valuedAtCost ? "1" : "", inCarriedRate: c.inCarriedRate ?? "", inRate: c.in.rate,
       outCurrency: c.out.currency, inCurrency: c.in.currency, outAmount: c.out.amount, inAmount: c.in.amount,
     } };
   });
+}
+
+/** The entry form's "which way round is this rate typed?" — kept for the company the first time it is answered. */
+export async function chooseQuoteAction(currency: string, dir: "unit" | "base"): Promise<void> {
+  try {
+    if (!/^[A-Z]{3}$/.test(currency) || (dir !== "unit" && dir !== "base")) return;
+    await chooseQuote(await requireSession(), { currency, dir });
+  } catch { /* the choice still holds on this computer */ }
 }
 
 export async function postTradeAction(_p: ActionState, fd: FormData): Promise<ActionState> {
@@ -118,8 +127,9 @@ export async function postCompanyOpeningAction(_p: ActionState, fd: FormData): P
     for (const r of rows) {
       if (!numOk(r.amount, 4)) return { error: `${r.currency}: enter an amount greater than 0` };
       if (r.rate && !numOk(r.rate, 12)) return { error: `${r.currency}: enter the rate as a number` };
+      if (r.perBase && !numOk(r.perBase, 12)) return { error: `${r.currency}: enter the rate as a number` };
       if (r.via !== "CASH" && r.via !== "BANK") return { error: `${r.currency}: say Cash or Bank` };
-      lines.push({ currency: r.currency, via: r.via, amount: r.amount, rate: r.rate || null });
+      lines.push({ currency: r.currency, via: r.via, amount: r.amount, rate: r.rate || null, perBase: r.perBase || null });
     }
     const r = await postCompanyOpening(s, { date: d, lines, clientRef: String(fd.get("clientRef") ?? "") || null });
     refresh();

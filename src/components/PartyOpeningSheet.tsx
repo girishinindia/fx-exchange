@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { savePartyOpeningsAction } from "@/app/actions/trades";
+import { chooseQuoteAction, savePartyOpeningsAction } from "@/app/actions/trades";
 import { useFormAction } from "@/components/useFormAction";
 import { Icon, Note, cn } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
@@ -24,7 +24,8 @@ import type { CurrencyChoice, OpeningSheet, PostedOpening } from "@/server/servi
  * A currency the company has not switched on yet can be chosen by an Administrator; it is
  * switched on, with its Cash and Bank, when the opening is saved.
  */
-export type Row = { currency: string; side: "OWES_US" | "WE_OWE"; amount: string; rate: string; dir: "unit" | "base" };
+/** dir "": nobody has said which way round this currency's rate is typed — the line asks before it takes a rate */
+export type Row = { currency: string; side: "OWES_US" | "WE_OWE"; amount: string; rate: string; dir: "unit" | "base" | "" };
 
 const num = (v: string) => { const n = Number(String(v).replace(/,/g, "")); return Number.isFinite(n) ? n : 0; };
 const clean = (v: string) => v.replace(/,/g, "").trim();
@@ -32,8 +33,8 @@ const fieldCls = "w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2
 const rateCls = "w-full rounded-lg border-2 border-amber-400 bg-amber-50 px-2.5 py-2 text-sm text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-200 placeholder:text-amber-700/60";
 const selCls = "w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm";
 
-export const rowValue = (r: Row, base: string) => (r.currency === base ? num(r.amount) : num(r.rate) > 0 ? (r.dir === "unit" ? num(r.amount) * num(r.rate) : num(r.amount) / num(r.rate)) : 0);
-export const rowReady = (r: Row, base: string) => num(r.amount) > 0 && (r.currency === base || num(r.rate) > 0);
+export const rowValue = (r: Row, base: string) => (r.currency === base ? num(r.amount) : num(r.rate) > 0 && r.dir ? (r.dir === "unit" ? num(r.amount) * num(r.rate) : num(r.amount) / num(r.rate)) : 0);
+export const rowReady = (r: Row, base: string) => num(r.amount) > 0 && (r.currency === base || (num(r.rate) > 0 && r.dir !== ""));
 export const rowFilled = (r: Row) => num(r.amount) > 0;
 /** What the server takes for one line. */
 export const lineOf = (r: Row, base: string) => ({
@@ -42,7 +43,15 @@ export const lineOf = (r: Row, base: string) => ({
   perBase: r.currency !== base && r.dir === "base" ? clean(r.rate) : null,
 });
 export const rowsOfPosted = (o: PostedOpening): Row[] => o.lines.map((l) => ({ currency: l.currency, side: l.side, amount: l.amount, rate: l.rate ?? "", dir: "unit" }));
-export const newRow = (currency: string): Row => ({ currency, side: "OWES_US", amount: "", rate: "", dir: "unit" });
+/** The direction a currency's rate is typed in: the company's choice, or "" (ask) when none has been made. */
+const picked: Record<string, "unit" | "base"> = {};   // answered on this page since it was loaded
+const dirOf = (currency: string, base: string, currencies?: CurrencyChoice[]): Row["dir"] => {
+  if (currency === base || !currencies) return "unit";
+  if (picked[currency]) return picked[currency];
+  const c = currencies.find((x) => x.code === currency);
+  return c?.quote === undefined ? "unit" : c.quote ?? "";
+};
+export const newRow = (currency: string, base?: string, currencies?: CurrencyChoice[]): Row => ({ currency, side: "OWES_US", amount: "", rate: "", dir: dirOf(currency, base ?? currency, currencies) });
 
 export function OpeningRows({ rows, onChange, base, currencies, name }: { rows: Row[]; onChange: (r: Row[]) => void; base: string; currencies: CurrencyChoice[]; name: string }) {
   const set = (i: number, patch: Partial<Row>) => onChange(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
@@ -55,7 +64,7 @@ export function OpeningRows({ rows, onChange, base, currencies, name }: { rows: 
         const isNew = !currencies.find((c) => c.code === r.currency)?.enabled;
         return (
           <div key={i} className="grid grid-cols-2 items-center gap-2 md:grid-cols-[7.5rem_11rem_1fr_1.2fr_8rem_2rem]">
-            <select aria-label="Currency" value={r.currency} onChange={(e) => set(i, { currency: e.target.value, rate: "" })} className={selCls}>
+            <select aria-label="Currency" value={r.currency} onChange={(e) => set(i, { currency: e.target.value, rate: "", dir: dirOf(e.target.value, base, currencies) })} className={selCls}>
               {on.map((c) => <option key={c.code} value={c.code} disabled={used.has(c.code) && c.code !== r.currency}>{c.code}</option>)}
               {off.length > 0 && <optgroup label="Switch on a new currency">{off.map((c) => <option key={c.code} value={c.code} disabled={used.has(c.code) && c.code !== r.currency}>{c.code} — {c.name}</option>)}</optgroup>}
             </select>
@@ -65,7 +74,16 @@ export function OpeningRows({ rows, onChange, base, currencies, name }: { rows: 
               <option value="WE_OWE">We owe {name}</option>
             </select>
             <input aria-label="Amount" inputMode="decimal" autoComplete="off" value={r.amount} onChange={(e) => set(i, { amount: e.target.value })} placeholder="amount" className={fieldCls} />
-            {r.currency === base ? <span className="hidden text-right text-xs text-slate-400 md:block">no rate needed</span> : (
+            {r.currency === base ? <span className="hidden text-right text-xs text-slate-400 md:block">no rate needed</span> : r.dir === "" ? (
+              <div className="flex items-center gap-1" data-choose-quote>
+                {(["base", "unit"] as const).map((d) => (
+                  <button key={d} type="button" onClick={() => { picked[r.currency] = d; set(i, { dir: d, rate: "" }); void chooseQuoteAction(r.currency, d); }}
+                    className="flex-1 whitespace-nowrap rounded-lg border-2 border-amber-400 bg-amber-50 px-2 py-1.5 text-xs font-bold tabular-nums text-amber-900 hover:bg-amber-100">
+                    {d === "base" ? `1 ${base} = ? ${r.currency}` : `1 ${r.currency} = ? ${base}`}
+                  </button>
+                ))}
+              </div>
+            ) : (
               <div className="flex items-center gap-1">
                 <span className="whitespace-nowrap text-[11px] text-slate-500">1 {r.dir === "unit" ? r.currency : base} =</span>
                 <input aria-label="Rate" inputMode="decimal" autoComplete="off" value={r.rate} onChange={(e) => set(i, { rate: e.target.value })} placeholder="type the rate" className={rateCls} />
@@ -82,7 +100,7 @@ export function OpeningRows({ rows, onChange, base, currencies, name }: { rows: 
         );
       })}
       {next && (
-        <button type="button" onClick={() => onChange([...rows, newRow(next.code)])} className="text-xs font-semibold text-sky-700 hover:underline">
+        <button type="button" onClick={() => onChange([...rows, newRow(next.code, base, currencies)])} className="text-xs font-semibold text-sky-700 hover:underline">
           <Icon name="fa-plus" className="mr-1" />Add a currency
         </button>
       )}

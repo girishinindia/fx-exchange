@@ -3,7 +3,7 @@ import { z } from "zod";
 import { RuleError, optText } from "@/lib/action";
 import { backupTables, countRows, SCHEMA_VERSION, writeBackup } from "@/lib/backup";
 import { withTenant } from "@/lib/db";
-import { has0028 } from "@/lib/schema";
+import { has0028, has0032 } from "@/lib/schema";
 import { assertPermission } from "@/lib/permissions";
 import { tenantOf, type Session } from "@/lib/session";
 
@@ -150,7 +150,8 @@ export async function setCurrencyQuote(s: Session, input: z.infer<typeof Currenc
     if (!c) throw new RuleError("Currency not found.");
     if (c.is_base) throw new RuleError("The books are kept in this currency — it has no rate to quote.");
     if (!(await has0028(tx))) throw new RuleError("The database has not been updated for this yet (migration 0028). Nothing was changed.");
-    await tx`update ex.company_currency set quote_inverse = ${d.inverse} where id = ${d.id}`;
+    if (await has0032(tx)) await tx`update ex.company_currency set quote_inverse = ${d.inverse}, quote_chosen = true where id = ${d.id}`;
+    else await tx`update ex.company_currency set quote_inverse = ${d.inverse} where id = ${d.id}`;
     return { code: c.currency_code, inverse: d.inverse };
   });
 }

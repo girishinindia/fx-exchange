@@ -4,7 +4,7 @@ import { ActionForm } from "@/components/ActionForm";
 import { ModalButton } from "@/components/ModalButton";
 import { Badge, Card, Field, Note, PageHeader, SelectField } from "@/components/ui";
 import { withTenant } from "@/lib/db";
-import { has0028 } from "@/lib/schema";
+import { has0028, has0032 } from "@/lib/schema";
 import { quoteLabel } from "@/lib/money";
 import { requirePermission } from "@/lib/permissions";
 import { tenantOf } from "@/lib/session";
@@ -25,7 +25,7 @@ export const metadata: Metadata = { title: "Currencies" };
  * this currency — "INR per 1 USD", or "USD per 1 INR" for a currency worth far less than the
  * one the books are kept in. What is stored never changes direction.
  */
-type Row = { id: string; currency_code: string; name: string; symbol: string | null; decimal_places: number; is_base: boolean; is_primary: boolean; is_active: boolean; display_order: number; quote_inverse: boolean; book: string };
+type Row = { id: string; currency_code: string; name: string; symbol: string | null; decimal_places: number; is_base: boolean; is_primary: boolean; is_active: boolean; display_order: number; quote_inverse: boolean; quote_chosen: boolean; book: string };
 
 export default async function CurrenciesPage() {
   const s = await requirePermission("currency.manage");
@@ -34,8 +34,10 @@ export default async function CurrenciesPage() {
   const { rows, available, canQuote } = await withTenant(await tenantOf(s), async (tx) => {
     const canQuote = await has0028(tx);
     const quoted = canQuote ? tx`cc.quote_inverse` : tx`false`;
+    // 0032: the direction is chosen, never assumed — until then the row says so
+    const chosen = (await has0032(tx)) ? tx`(cc.quote_chosen or cc.quote_inverse)` : tx`true`;
     const rows = await tx<Row[]>`
-      select cc.id, cc.currency_code, m.name, m.symbol, m.decimal_places, cc.is_base, cc.is_active, cc.display_order, ${quoted} as quote_inverse,
+      select cc.id, cc.currency_code, m.name, m.symbol, m.decimal_places, cc.is_base, cc.is_active, cc.display_order, ${quoted} as quote_inverse, ${chosen} as quote_chosen,
              trim(co.base_currency_code) as book,
              (cc.currency_code = co.primary_currency_code) as is_primary
         from ex.company_currency cc
@@ -85,12 +87,13 @@ export default async function CurrenciesPage() {
                   <td className="px-4 py-3">
                     {r.is_base ? <span className="text-slate-400">—</span> : (
                       <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                        {quoteLabel(r.book, r.currency_code.trim(), r.quote_inverse)}
+                        {r.quote_chosen ? quoteLabel(r.book, r.currency_code.trim(), r.quote_inverse) : <Badge tone="amber">Not chosen yet</Badge>}
                         {canQuote && <ModalButton icon="fa-right-left" title={`How is ${r.currency_code.trim()} quoted?`} variant="icon" tooltip="Quote it the other way round">
                           <ActionForm action={setCurrencyQuote} closeOnSuccess>
                             <input type="hidden" name="id" value={r.id} />
-                            <SelectField label="The rate boxes ask for" name="inverse" defaultValue={r.quote_inverse ? "1" : "0"}
+                            <SelectField label="The rate boxes ask for" name="inverse" required defaultValue={r.quote_chosen ? (r.quote_inverse ? "1" : "0") : ""}
                               options={[
+                                ...(r.quote_chosen ? [] : [{ value: "", label: "Choose…" }]),
                                 { value: "0", label: `${quoteLabel(r.book, r.currency_code.trim(), false)} — how much one ${r.currency_code.trim()} costs` },
                                 { value: "1", label: `${quoteLabel(r.book, r.currency_code.trim(), true)} — how many ${r.currency_code.trim()} one ${r.book} buys` },
                               ]} />

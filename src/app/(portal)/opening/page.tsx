@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Card, Icon, Note, PageHeader } from "@/components/ui";
 import { getCompanyInfo } from "@/lib/company";
 import { withTenant } from "@/lib/db";
-import { has0028 } from "@/lib/schema";
+import { has0028, has0032 } from "@/lib/schema";
 import { todayISO } from "@/lib/format";
 import { fmB, T } from "@/lib/book";
 import { requirePermission } from "@/lib/permissions";
@@ -24,8 +24,9 @@ export default async function OpeningPage({ searchParams }: PageProps<"/opening"
   const advanced = (await searchParams).full === "1";
   const { accounts, parties, existing, currencies } = await withTenant(await tenantOf(s), async (tx) => {
     const quoted = (await has0028(tx)) ? tx`cc.quote_inverse` : tx`false`;
-    const currencies = await tx<{ code: string; name: string; inverse: boolean }[]>`
-      select trim(cc.currency_code) as code, m.name, ${quoted} as inverse
+    const chosen = (await has0032(tx)) ? tx`(cc.quote_chosen or cc.quote_inverse)` : tx`true`;
+    const currencies = await tx<{ code: string; name: string; inverse: boolean; chosen: boolean }[]>`
+      select trim(cc.currency_code) as code, m.name, ${quoted} as inverse, ${chosen} as chosen
         from ex.company_currency cc join ex.currency_master m on m.code = cc.currency_code
        where cc.is_active order by cc.currency_code`;
     const accounts = await tx<AccountOpt[]>`
@@ -75,7 +76,8 @@ export default async function OpeningPage({ searchParams }: PageProps<"/opening"
         />
         <Card title="What the company held on the first day" icon="fa-flag-checkered">
           <CurrencyOpeningForm mode="company" currencies={[company.baseCurrency, ...currencies.map((c) => c.code).filter((c) => c !== company.baseCurrency)]}
-            base={company.baseCurrency} today={company.booksStartDate ?? todayISO()} />
+            base={company.baseCurrency} today={company.booksStartDate ?? todayISO()}
+            quote={Object.fromEntries(currencies.filter((c) => c.chosen).map((c) => [c.code, c.inverse ? "base" : "unit"]))} />
         </Card>
         {sheet && sheet.vouchers > 0 && <OpeningBalanceSheetCard sheet={sheet} />}
         <p className="text-xs text-slate-500">

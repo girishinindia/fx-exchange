@@ -3,6 +3,7 @@ import type { Tx } from "@/lib/db";
 import { fmB, qt, T } from "@/lib/book";
 import { rateToQuote } from "@/lib/money";
 import type { Permission } from "@/lib/permissions";
+import { has0032 } from "@/lib/schema";
 
 /**
  * A stored rate ("book currency per 1 unit") as this company quotes that currency, to six
@@ -531,10 +532,12 @@ export const REPORTS: Record<string, ReportDef> = {
         { key: "side", label: "", type: "text" },
       ];
       if (!p.party) return { columns, rows: [], totals: null, note: "Choose a party to see its statement." };
+      const h32 = await has0032(tx);
       const rows = (await tx`
         select trim(l.currency_code) as currency, to_char(l.voucher_date, 'YYYY-MM-DD') as date, l.voucher_no,
                case when l.is_opening then 'Opening balance' when l.voucher_type = 'REVERSAL' then 'Reversal'
                     else initcap(coalesce(l.kind, l.voucher_type)) end
+                 || ${h32 ? tx`case when l.line_remarks ~ '^(Gave us|Took|Exchanged) ' then ' — ' || l.line_remarks else '' end` : tx`''`}
                  || case when l.status = 'REVERSED' then ' (reversed)' else '' end as what,
                l.debit_fx, l.credit_fx
           from ex.v_party_currency_ledger l
@@ -543,7 +546,7 @@ export const REPORTS: Record<string, ReportDef> = {
          where l.party_id = ${p.party} and l.voucher_date <= ${p.to}::date
          -- a reversal is listed straight after the entry it cancels, whatever day it was made,
          -- so the running balance never carries a cancelled entry twice
-         order by l.currency_code, coalesce(o.voucher_date, l.voucher_date), coalesce(o.id, l.voucher_id), (v.reversal_of is not null), l.voucher_id`) as unknown as Record<string, string | null>[];
+         order by l.currency_code, coalesce(o.voucher_date, l.voucher_date), coalesce(o.id, l.voucher_id), (v.reversal_of is not null), l.voucher_id${h32 ? tx`, l.line_no` : tx``}`) as unknown as Record<string, string | null>[];
       const run = new Map<string, number>();
       const out: Row[] = rows.map((r) => {
         const b = Math.round(((run.get(String(r.currency)) ?? 0) + Number(r.debit_fx ?? 0) - Number(r.credit_fx ?? 0)) * 10000) / 10000;
